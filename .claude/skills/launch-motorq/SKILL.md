@@ -1,9 +1,9 @@
 ---
-name: launch-ui
-description: Launch the Motorq truck-rebalancing Streamlit app (app.py) locally and confirm it is serving. Use when the user says "launch the UI", "run the app", "start streamlit", "open the app", or wants to see or check the screen.
+name: launch-motorq
+description: Launch the Motorq truck-rebalancing Streamlit app (app.py) locally and confirm it is serving. Use when the user says "launch Motorq", "run Motorq", "launch the UI", "run the app", "start streamlit", "open the app", or wants to see or check the screen.
 ---
 
-# Launch the UI
+# Launch Motorq
 
 Starts `app.py` with the project's venv, waits until it answers, and gives the user the URL.
 
