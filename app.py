@@ -10,7 +10,7 @@ import streamlit as st
 from pydantic import ValidationError
 
 from rebalance.data import make_network
-from rebalance.economics import branch_impact, rank, plan_greedy
+from rebalance.economics import branch_impact, rank, plan_greedy, trip_route
 from rebalance.explain import build_facts, money, summarize
 from rebalance.models import CLASSES, Settings
 
@@ -28,7 +28,7 @@ def cached_summary(audience: str, facts_json: str):
 
 
 def option_rows(options):
-    return [{"method": x.method.replace("_", " "), "route": f"{x.donor} → {x.receiver}",
+    return [{"method": x.method.replace("_", " "), "route": " → ".join(trip_route(x)),
              "class": x.vehicle_class.replace("_", " "), "trucks": x.trucks, "net value": money(x.net_value),
              "cost": money(x.cost), "range": f"{money(x.low)} – {money(x.high)}", "feasible": x.feasible,
              "reason": x.note} for x in options]
@@ -105,7 +105,7 @@ with left:
                             "color": [245, 153, 88] if short else [144, 113, 93]})
     arcs = [{"action_index": i, "source_lon": next(b.lon for b in net.branches if b.name == x.donor), "source_lat": next(b.lat for b in net.branches if b.name == x.donor),
              "target_lon": next(b.lon for b in net.branches if b.name == x.receiver), "target_lat": next(b.lat for b in net.branches if b.name == x.receiver),
-             "route": f"{x.donor} → {x.receiver}", "method": x.method.replace("_", " "), "trucks": x.trucks,
+             "route": " → ".join(trip_route(x)), "method": x.method.replace("_", " "), "trucks": x.trucks,
              "net": money(x.net_value), "range": f"{money(x.low)} – {money(x.high)}"} for i, x in enumerate(plan.actions)]
     deck = pdk.Deck(map_style="light", initial_view_state=pdk.ViewState(latitude=31.1, longitude=-98.1, zoom=5.2), tooltip={"text": "{name}{route}\n{method}\n{trucks} trucks\n{net}\n{range}"}, layers=[
         pdk.Layer("ScatterplotLayer", branch_rows, id="branches", get_position="[lon, lat]", get_color="color", get_radius=18000, pickable=True),

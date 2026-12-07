@@ -114,6 +114,13 @@ def _trips(network: Network, origin: str, dest: str, cls: VehicleClass) -> float
     return sum(x.trips_per_day for x in network.lanes if (x.origin, x.dest, x.vehicle_class) == (origin, dest, cls))
 
 
+def trip_route(option: Option) -> tuple[str, str]:
+    """(origin, dest) of the trips the action changes: a drop-off fee is charged on receiver -> donor trips."""
+    if option.method == "dropoff_fee":
+        return option.receiver, option.donor
+    return option.donor, option.receiver
+
+
 def rank(option: Option) -> tuple:
     """Sort key, best first: higher net value, lower cost, then alphabetical. Infeasible sorts last."""
     value = -option.net_value if option.feasible else math.inf

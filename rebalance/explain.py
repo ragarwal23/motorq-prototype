@@ -6,7 +6,7 @@ import os
 import re
 from typing import Literal
 
-from rebalance.economics import rank
+from rebalance.economics import rank, trip_route
 from rebalance.models import BranchImpact, Option, Plan, Settings
 
 Audience = Literal["hq", "branch", "revenue"]
@@ -38,7 +38,7 @@ def build_facts(kind: str, item: Option | BranchImpact | None, plan: Plan,
     }
     if isinstance(item, Option):
         facts.update({
-            "method": _method(item.method), "route": f"{item.donor} to {item.receiver}",
+            "method": _method(item.method), "route": " to ".join(trip_route(item)),
             "vehicle_class": item.vehicle_class.replace("_", " "), "trucks": _number(item.trucks),
             "cost": money(item.cost), "net_value": money(item.net_value),
             "low": money(item.low), "high": money(item.high),

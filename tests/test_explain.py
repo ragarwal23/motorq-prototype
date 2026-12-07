@@ -54,3 +54,9 @@ def test_best_alternative_is_never_the_action_itself():
     # The gap holds an equal copy of the action plus "nothing": the alternative must be "nothing".
     only = plan.model_copy(update={"gap_options": {"gap": [action.model_copy(), nothing]}})
     assert build_facts("action", action, only, Settings())["best_alternative_method"] == "nothing"
+
+
+def test_fee_facts_use_charged_route():
+    plan = plan_greedy(make_network(), Settings())
+    fee = plan.actions[0].model_copy(update={"method": "dropoff_fee", "donor": "Dallas", "receiver": "Austin"})
+    assert build_facts("action", fee, plan, Settings())["route"] == "Austin to Dallas"

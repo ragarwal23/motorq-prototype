@@ -2,8 +2,8 @@ import pytest
 
 from rebalance.economics import (add_change, branch_impact, days_recovered, discount_money, drive_cost,
                        dropoff_fee_money, evaluate_options, haul_cost, lost_rental_days, net_flow,
-                       plan_greedy, ramp_change, spare_trucks, step_change, stock_path)
-from rebalance.models import Branch, BranchStock, CLASSES, Lane, Network, Settings
+                       plan_greedy, ramp_change, spare_trucks, step_change, stock_path, trip_route)
+from rebalance.models import Branch, BranchStock, CLASSES, Lane, Network, Option, Settings
 
 
 def network(rows, lanes=()):
@@ -120,3 +120,11 @@ def test_each_selected_action_keeps_its_donor_above_buffer():
         paths[donor_key] = add_change(paths[donor_key], action.donor_change)
         paths[receiver_key] = add_change(paths[receiver_key], action.receiver_change)
         assert min(paths[donor_key]) >= demand[donor_key] + settings.buffer
+
+
+def test_trip_route_reverses_only_dropoff_fee():
+    for method in ("drive", "haul", "discount", "nothing"):
+        option = Option(method=method, donor="Dallas", receiver="Austin", vehicle_class="pickup")
+        assert trip_route(option) == ("Dallas", "Austin")
+    fee = Option(method="dropoff_fee", donor="Dallas", receiver="Austin", vehicle_class="pickup")
+    assert trip_route(fee) == ("Austin", "Dallas")
