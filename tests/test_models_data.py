@@ -1,0 +1,26 @@
+from pydantic import ValidationError
+import pytest
+
+from data import make_network
+from economics import plan_greedy
+from models import Branch, BranchStock, Network, Settings
+
+
+def test_network_is_deterministic_and_complete():
+    assert make_network().model_dump() == make_network().model_dump()
+    assert len(make_network().stock) == 21
+
+
+def test_invalid_stock_and_network_rejected():
+    with pytest.raises(ValidationError):
+        BranchStock(branch="x", vehicle_class="pickup", on_hand=-1, demand_per_day=0)
+    with pytest.raises(ValidationError):
+        Network(branches=[Branch(name="A", lat=0, lon=0)], miles={"A": {}}, stock=[], lanes=[])
+
+
+def test_demo_shows_every_option():
+    plan = plan_greedy(make_network(), Settings())
+    winners = {max(options, key=lambda x: (x.net_value, -x.cost, x.method)).method
+               for options in plan.gap_options.values()}
+    assert {"drive", "haul", "nothing"} <= winners
+    assert winners & {"discount", "dropoff_fee"}
