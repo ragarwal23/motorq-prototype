@@ -51,9 +51,9 @@ def test_best_alternative_is_never_the_action_itself():
     plan = plan_greedy(make_network(), Settings())
     action = plan.actions[0]
     nothing = action.model_copy(update={"method": "nothing", "net_value": 0, "cost": 0})
-    # The gap holds an equal copy of the action plus "nothing": the alternative must be "nothing".
+    # The gap holds an equal copy of the action plus "nothing": the displayed alternative is "no action".
     only = plan.model_copy(update={"gap_options": {"gap": [action.model_copy(), nothing]}})
-    assert build_facts("action", action, only, Settings())["best_alternative_method"] == "nothing"
+    assert build_facts("action", action, only, Settings())["best_alternative_method"] == "no action"
 
 
 def test_fee_facts_use_charged_route():
@@ -67,7 +67,7 @@ def test_relocation_template_is_grounded():
     plan = plan_greedy(make_network(), Settings())
     deal = plan.actions[0].model_copy(update={"method": "relocation", "trucks": 5, "cost": 200})
     f = build_facts("action", deal, plan, Settings())
-    assert f["method"] == "relocation deal"
+    assert f["method"] == "customer relocation incentive"
     for audience in ("hq", "branch", "revenue"):
         assert numbers_grounded(template_summary(audience, f), f)
 

@@ -17,7 +17,14 @@ from rebalance.models import CLASSES, Settings
 
 st.set_page_config(page_title="Motorq · Fleet rebalance", layout="wide")
 HIGHLIGHT = "background-color: #e3f2e1"
-METHOD = {"dropoff_fee": "drop-off fee", "relocation": "relocation deal", "nothing": "do nothing"}
+METHOD = {
+    "drive": "Driver transfer",
+    "haul": "Carrier transfer",
+    "discount": "One-way rental discount",
+    "dropoff_fee": "Keep-trucks fee",
+    "relocation": "Customer relocation incentive",
+    "nothing": "No action",
+}
 
 
 @st.cache_data
@@ -35,6 +42,17 @@ def label(method: str) -> str:
     return METHOD.get(method, method)
 
 
+def action_label(option) -> str:
+    """A user-facing name for an option; fees say where trucks are being retained."""
+    if option.method == "dropoff_fee":
+        return f"Keep trucks in {option.receiver} fee"
+    return label(option.method)
+
+
+def lever_label(method: str) -> str:
+    return {"vehicle": "Vehicle move", "customer": "Customer behaviour", "none": "No action"}[lever_category(method)]
+
+
 def cls_name(cls: str) -> str:
     return cls.replace("_", " ")
 
@@ -44,7 +62,7 @@ def signed(value: float) -> str:
 
 
 def option_rows(options, recommended=None):
-    return [{"recommended": "★" if x == recommended else "", "method": label(x.method), "lever": lever_category(x.method),
+    return [{"recommended": "★" if x == recommended else "", "method": action_label(x), "lever": lever_label(x.method),
              "route": " → ".join(trip_route(x)) if x.method != "nothing" else "—", "trucks": f"{x.trucks:.1f}",
              "net value": signed(x.net_value), "cost": money(x.cost), "range": f"{money(x.low)} – {money(x.high)}",
              "feasible": x.feasible, "reason": x.note} for x in options]
@@ -74,9 +92,11 @@ with st.sidebar:
     haul_per_mile = st.number_input("Haul $/mi", min_value=0.0, value=3.0)
     haul_days = st.number_input("Haul days", min_value=0, value=2)
     st.subheader("Pricing")
-    discount = st.number_input("Discount", min_value=0.0, value=25.0)
-    dropoff_fee = st.number_input("Drop-off fee", min_value=0.0, value=50.0)
-    response = st.slider("Response", 0.0, 1.0, 0.30)
+    discount = st.number_input("One-way discount ($)", min_value=0.0, value=25.0,
+                               help="Discount offered to customers who take a truck toward a short branch.")
+    dropoff_fee = st.number_input("Keep-trucks fee ($)", min_value=0.0, value=50.0,
+                                  help="Extra fee on one-way rentals that would take trucks away from a short branch.")
+    response = st.slider("Customer response", 0.0, 1.0, 0.30)
     price_delay = st.number_input("Price delay", min_value=0, value=2)
     price_range = st.slider("Response range", 0.0, 1.0, 0.50)
     st.subheader("Relocation deals")
@@ -126,8 +146,8 @@ with right:
     dots = [{"name": x.name, "lon": x.lon, "lat": x.lat, "color": [214, 69, 65] if x.name in by_branch else [144, 144, 144],
              "tip": f"{x.name} · " + ("; ".join(by_branch[x.name]) if x.name in by_branch else "no shortage")}
             for x in net.branches]
-    arcs = [{"source": coords[x.donor], "target": coords[x.receiver],
-             "tip": f"{label(x.method).capitalize()} {' → '.join(trip_route(x))} · {x.trucks:.1f} trucks · {signed(x.net_value)}"}
+    arcs = [{"source": coords[trip_route(x)[0]], "target": coords[trip_route(x)[1]],
+             "tip": f"{action_label(x)} · {' → '.join(trip_route(x))} · {x.trucks:.1f} trucks · {signed(x.net_value)}"}
             for x in plan.actions]
     st.pydeck_chart(pdk.Deck(map_style="light", tooltip={"text": "{tip}"},
         initial_view_state=pdk.ViewState(latitude=31.0, longitude=-100.8, zoom=4.7), layers=[
@@ -154,7 +174,7 @@ if gaps:
                      use_container_width=True)
     choice = options[picked(decision_event, len(options))]
 
-    st.subheader(f"3 · The math: {label(choice.method)}" + (f" {' → '.join(trip_route(choice))}" if choice.method != "nothing" else ""))
+    st.subheader(f"3 · The math: {action_label(choice)}" + (f" · {' → '.join(trip_route(choice))}" if choice.method != "nothing" else ""))
     if not choice.feasible:
         st.text(f"Not possible: {choice.note}")
     elif choice.method == "nothing":
