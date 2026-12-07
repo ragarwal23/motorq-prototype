@@ -494,3 +494,74 @@ def test_response_zero_and_one():
 def test_buffer_zero_allows_all_spare():
     n = network([("Dallas", "pickup", 4, 0), ("Austin", "pickup", 0, 9)])
     assert options_for(n, Settings(buffer=0, drive_per_mile=.1))["drive"].trucks == 4
+
+
+# --- Phase B: stakeholder ledger + realism flags ----------------------------------------------
+
+def test_ledger_sums_to_hq_net():
+    from rebalance.data import make_network
+    from rebalance.economics import stakeholder_ledger
+    n, settings = make_network(), Settings()
+    options = [o for group in plan_greedy(n, settings).gap_options.values() for o in group if o.feasible]
+    assert {o.method for o in options} >= {"drive", "haul", "discount", "dropoff_fee", "relocation", "nothing"}
+    for o in options:
+        led = stakeholder_ledger(o, settings)
+        assert led.receiver_value + led.donor_value + led.other_value + led.rm_cash - led.ops_cost == pytest.approx(led.hq_net)
+        assert led.hq_net == pytest.approx(o.net_value)
+
+
+def test_ledger_nothing_all_zero():
+    from rebalance.economics import stakeholder_ledger
+    led = stakeholder_ledger(austin(0, method="nothing", receiver_days=0, net_value=0), Settings())
+    assert (led.hq_net, led.receiver_value, led.donor_value, led.donor_credit, led.rm_cash, led.ops_cost, led.signoffs) == \
+        (0, 0, 0, 0, 0, 0, [])
+
+
+def test_ledger_donor_credit_offsets_loss():
+    from rebalance.economics import stakeholder_ledger
+    led = stakeholder_ledger(austin(300, donor_days=-2, net_value=3 * 75 - 300), Settings())
+    assert (led.receiver_value, led.donor_value, led.donor_credit, led.donor_score_with_credit) == (375, -150, 375, 225)
+    assert led.ops_cost == 300 and led.rm_cash == 0
+    assert led.signoffs == ["donor_branch", "fleet_ops"]
+
+
+def test_ledger_discount_donor_gets_credit():
+    from rebalance.economics import stakeholder_ledger
+    led = stakeholder_ledger(austin(100, method="discount", donor_days=-1, net_value=4 * 75 - 100), Settings())
+    assert led.donor_credit == 375 and led.rm_cash == -100 and led.ops_cost == 0
+    assert led.signoffs == ["donor_branch", "revenue_mgmt"]
+
+
+def test_ledger_signoffs_by_method():
+    from rebalance.economics import stakeholder_ledger
+    fee = stakeholder_ledger(austin(0, method="dropoff_fee", gain=200, net_value=575), Settings())
+    assert fee.signoffs == ["revenue_mgmt"] and fee.rm_cash == 200 and fee.donor_credit == 0
+    assert stakeholder_ledger(austin(300, method="haul"), Settings()).signoffs == ["fleet_ops"]
+
+
+def test_realism_flag_feeds_drain():
+    from rebalance.economics import realism_flags
+    drive = options_for(fixture(), receiver="Austin", donor="Dallas")["drive"]
+    assert "feeds the drain: moved trucks leave Austin again as one-way rentals" in realism_flags(drive, Settings(), fixture())
+    calm = network([("Dallas", "pickup", 10, 0), ("Austin", "pickup", 0, 3)])
+    assert realism_flags(options_for(calm)["drive"], Settings(), calm) == []
+
+
+def test_realism_flag_range_crosses_zero():
+    from rebalance.economics import realism_flags
+    n = network([])
+    assert realism_flags(austin(0, low=-1, high=1), Settings(), n) == ["uncertain: the result can be negative if customers respond less"]
+    assert realism_flags(austin(0, low=0, high=1), Settings(), n) == []
+
+
+def test_realism_flag_donor_serves_fewer():
+    from rebalance.economics import realism_flags
+    assert realism_flags(austin(0, donor_days=-1), Settings(), network([])) == ["Dallas serves fewer local customers"]
+
+
+def test_flags_have_no_digits():
+    from rebalance.data import make_network
+    from rebalance.economics import realism_flags
+    n, settings = make_network(), Settings()
+    flags = [f for group in plan_greedy(n, settings).gap_options.values() for o in group for f in realism_flags(o, settings, n)]
+    assert flags and not any(ch.isdigit() for f in flags for ch in f)

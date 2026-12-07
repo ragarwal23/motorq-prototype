@@ -85,3 +85,11 @@ def test_zero_margin_shows_nothing_to_fix():
 def test_decision_trucks_show_one_decimal():
     at = AppTest.from_file(APP).run(timeout=30)
     assert all(isinstance(x, str) and len(x.split(".")[-1]) == 1 for x in at.dataframe[1].value["trucks"])
+
+
+def test_decision_table_has_flags_and_signoffs():
+    at = AppTest.from_file(APP).run(timeout=30)
+    decisions = at.dataframe[1].value
+    assert {"flags", "who signs off"} <= set(decisions.columns)
+    assert any("values if done alone" in x.value for x in at.caption)
+    assert any("revenue mgmt" in x for x in decisions["who signs off"])

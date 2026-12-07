@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 from typing import Literal
 
-from rebalance.models import Adjustment, BranchImpact, CLASSES, Lane, Network, Option, Plan, Settings, Shortage, SimResult, ValueBreakdown, VehicleClass
+from rebalance.models import Adjustment, BranchImpact, CLASSES, Lane, Ledger, Network, Option, Plan, Settings, Shortage, SimResult, ValueBreakdown, VehicleClass
 
 CUSTOMER_METHODS = {"discount", "dropoff_fee", "relocation"}
 MAX_ROUNDS = 100
@@ -327,6 +327,46 @@ def branch_impact(network: Network, settings: Settings, plan: Plan) -> list[Bran
                                     local_value_change=local_value, donor_credit=credit,
                                     scorecard_with_credit=local_value + credit))
     return impacts
+
+
+def stakeholder_ledger(option: Option, settings: Settings) -> Ledger:
+    """Split an option's net value by stakeholder: receiver + donor + others + RM cash - ops cost = HQ net.
+
+    Donor credit (D9) = receiver value whenever the donor loses rental days, whatever the method.
+    """
+    margin = settings.margin[option.vehicle_class]
+    receiver, donor, other = (x * margin for x in (option.receiver_days, option.donor_days, option.other_days))
+    customer = option.method in CUSTOMER_METHODS
+    moves = option.method in ("drive", "haul")
+    credit = receiver if option.donor_days < 0 else 0.0
+    signoffs = [name for name, needed in (("donor_branch", donor < 0), ("revenue_mgmt", customer), ("fleet_ops", moves))
+                if needed]
+    return Ledger(hq_net=option.net_value, hq_days=option.receiver_days + option.donor_days + option.other_days,
+                  receiver_value=receiver, donor_value=donor, other_value=other, donor_credit=credit,
+                  donor_score_with_credit=donor + credit, rm_cash=option.gain - option.cost if customer else 0.0,
+                  ops_cost=option.cost if moves else 0.0, signoffs=signoffs)
+
+
+def _departures(result: SimResult, network: Network, branch: str, cls: VehicleClass) -> float:
+    return sum(lane_trips(result, branch, x.dest, tier, 0) for x in network.lanes
+               if x.origin == branch and x.vehicle_class == cls for tier in TIERS)
+
+
+def realism_flags(option: Option, settings: Settings, network: Network) -> list[str]:
+    """Fixed, number-free warnings for one option, measured against no action (D7)."""
+    flags = []
+    cls, receiver = option.vehicle_class, option.receiver
+    if (option.feasible and option.method in ("drive", "haul", "relocation")
+            and gap_kind(network.lanes, receiver, cls) == "steady drain"):
+        before = simulate_class(network, cls, settings.horizon, [])
+        after = simulate_class(network, cls, settings.horizon, adjustment_for(option, settings))
+        if _departures(after, network, receiver, cls) > _departures(before, network, receiver, cls) + 1e-9:
+            flags.append(f"feeds the drain: moved trucks leave {receiver} again as one-way rentals")
+    if option.low < 0 < option.high:
+        flags.append("uncertain: the result can be negative if customers respond less")
+    if option.donor_days < 0:
+        flags.append(f"{option.donor} serves fewer local customers")
+    return flags
 
 
 # --- 5. Show the decision ----------------------------------------------------------------------

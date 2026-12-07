@@ -411,4 +411,5 @@ All closed except Step 0, which asks the user about uncommitted work before any 
 
 ## 14. Progress
 - [x] Steps 0–1 (boundary committed in 9f03646)
+- [x] Phase B (steps 8–9): ledger, number-free flags, flags + sign-off columns. `Ledger` drops the drafted `flags` field (flags come from `realism_flags`, which needs the network).
 - [x] Phase A (steps 2–7). Demo: lost days 228.5 → 101.1, net $5,345. Austin → Dallas fee is infeasible alone ("no trucks to keep"); greedy takes it only after the Dallas → Austin discount brings trucks in, so `test_demo_has_no_phantom_austin_fee` checks that order instead of total absence.

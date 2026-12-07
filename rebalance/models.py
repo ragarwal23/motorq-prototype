@@ -124,6 +124,23 @@ class Option(BaseModel):
     receiver_change: list[float] = []
 
 
+Signoff = Literal["donor_branch", "revenue_mgmt", "fleet_ops"]
+
+
+class Ledger(BaseModel):
+    """Who gains and who loses from one option; parts sum to HQ net value."""
+    hq_net: float
+    hq_days: float
+    receiver_value: float
+    donor_value: float
+    other_value: float
+    donor_credit: float
+    donor_score_with_credit: float
+    rm_cash: float
+    ops_cost: float
+    signoffs: list[Signoff]
+
+
 class Plan(BaseModel):
     actions: list[Option] = []
     gap_options: dict[str, list[Option]] = {}

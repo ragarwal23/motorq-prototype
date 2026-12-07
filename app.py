@@ -10,8 +10,8 @@ import streamlit as st
 from pydantic import ValidationError
 
 from rebalance.data import make_network
-from rebalance.economics import (best_per_method, branch_impact, lever_category, plan_greedy, rank, shortages,
-                                 trip_route, value_breakdown)
+from rebalance.economics import (best_per_method, branch_impact, lever_category, plan_greedy, rank, realism_flags,
+                                 shortages, stakeholder_ledger, trip_route, value_breakdown)
 from rebalance.explain import build_facts, money
 from rebalance.models import CLASSES, Settings
 
@@ -61,11 +61,17 @@ def signed(value: float) -> str:
     return ("+" if value > 0 else "") + money(value)
 
 
+SIGNOFF = {"donor_branch": "donor branch", "revenue_mgmt": "revenue mgmt", "fleet_ops": "fleet ops"}
+
+
 def option_rows(options, recommended=None):
     return [{"recommended": "★" if x == recommended else "", "method": action_label(x), "lever": lever_label(x.method),
              "route": " → ".join(trip_route(x)) if x.method != "nothing" else "—", "trucks": f"{x.trucks:.1f}",
              "net value": signed(x.net_value), "cost": money(x.cost), "range": f"{money(x.low)} – {money(x.high)}",
-             "feasible": x.feasible, "reason": x.note} for x in options]
+             "feasible": x.feasible, "reason": x.note,
+             "flags": "; ".join(realism_flags(x, settings, net)) if x.feasible else "",
+             "who signs off": ", ".join(SIGNOFF[s] for s in stakeholder_ledger(x, settings).signoffs) if x.feasible else ""}
+            for x in options]
 
 
 def highlight(frame: pd.DataFrame):
@@ -164,7 +170,8 @@ if gaps:
     key = f"{gap.branch}|{gap.vehicle_class}"
     options = best_per_method(plan.gap_options[key])
     st.subheader(f"2 · Decisions for {gap.branch} · {cls_name(gap.vehicle_class)} ({gap.kind})")
-    st.caption("Best option of each kind. ★ = recommended (highest net value). Click one to see its math.")
+    st.caption("Best option of each kind, values if done alone. ★ = recommended (highest net value). "
+               "Click one to see its math.")
     decision_event = st.dataframe(highlight(pd.DataFrame(option_rows(options, gap.recommended))), hide_index=True,
                                   use_container_width=True, key=f"t_dec_{key}", on_select="rerun",
                                   selection_mode="single-row")
