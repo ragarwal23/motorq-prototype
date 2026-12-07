@@ -6,7 +6,7 @@
 One-way rentals drain trucks from some branches and pile them up at others. The visible question is "which trucks do we move?", but three things keep it unsolved:
 
 1. **No shared measure.** HQ counts lost rental days, branches count their own revenue, revenue management counts discount spend, so one shortage gets three answers. I score every option on one company-wide measure: **net value = rental days recovered × profit per day − cost of the action.**
-2. **Branches are penalized for helping.** An idle truck earns nothing, yet giving it up hurts the donor's scorecard. I propose a **donor credit**: the donor is credited with what its trucks earn elsewhere. Inside one company it costs nothing and removes the reason to hoard.
+2. **Branches are penalized for helping.** An idle truck earns nothing, yet giving it up hurts the donor's scorecard. I propose a **donor credit**: the donor is credited with what its trucks earn elsewhere, even idle ones (here Dallas earns $3,525 of credit and San Antonio $3,060). Inside one company it costs nothing and removes the reason to hoard.
 3. **Moves treat the symptom; prices treat the cause.** A move fixes this week, then one-way traffic drains the branch again. Pricing slows the drain but is slower and uncertain. HQ is right about speed, revenue management about the cause, so the tool compares both on the same measure.
 
 **Assumptions** (every number is a sidebar setting):

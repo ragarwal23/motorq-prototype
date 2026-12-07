@@ -93,7 +93,7 @@ Every setting is checked with Pydantic ([rebalance/models.py](rebalance/models.p
 - **3 · The math:** click an option to see its arithmetic: days recovered × profit per day − cost = net value. Pricing options also show their uncertainty range.
 - **4 · Recommendation:**
   - *Engine and AI picks:* the engine's pick sits next to the AI's, with a badge: *AI agrees*, *Differs from engine*, *Escalate* or *AI unavailable*.
-  - *Stakeholder ledger:* shows the receiving branch, the donor branch (with donor credit), other branches, revenue management and fleet ops. It adds up to net value.
+  - *Stakeholder ledger:* shows the receiving branch, the donor branch (with donor credit: the value its trucks create at the receiver), other branches, revenue management and fleet ops. It adds up to net value.
   - *Your note:* type this week's context (for example "Dallas has a convention") and press **Ask AI**. Live progress lines show each data source the AI checks.
 - **Tabs:**
   - *Full plan:* every planned action.

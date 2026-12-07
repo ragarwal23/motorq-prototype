@@ -313,7 +313,7 @@ def _trucks_moved(option: Option) -> float:
 
 
 def branch_impact(network: Network, settings: Settings, plan: Plan) -> list[BranchImpact]:
-    """Per branch: trucks in/out, local change, and credit when its trucks served customers elsewhere (D9)."""
+    """Per branch: trucks in/out, local change, and credit for the value its donated trucks create elsewhere (D9)."""
     impacts = []
     for branch in (b.name for b in network.branches):
         received = [a for a in plan.actions if a.receiver == branch]
@@ -321,7 +321,7 @@ def branch_impact(network: Network, settings: Settings, plan: Plan) -> list[Bran
         local_days = sum(a.receiver_days for a in received) + sum(a.donor_days for a in donated)
         local_value = (sum(a.receiver_days * settings.margin[a.vehicle_class] for a in received)
                        + sum(a.donor_days * settings.margin[a.vehicle_class] for a in donated))
-        credit = sum(a.receiver_days * settings.margin[a.vehicle_class] for a in donated if a.donor_days < 0)
+        credit = sum(a.receiver_days * settings.margin[a.vehicle_class] for a in donated if _trucks_moved(a) > 0)
         impacts.append(BranchImpact(branch=branch, trucks_in=sum(_trucks_moved(a) for a in received),
                                     trucks_out=sum(_trucks_moved(a) for a in donated), local_days_change=local_days,
                                     local_value_change=local_value, donor_credit=credit,
@@ -332,13 +332,13 @@ def branch_impact(network: Network, settings: Settings, plan: Plan) -> list[Bran
 def stakeholder_ledger(option: Option, settings: Settings) -> Ledger:
     """Split an option's net value by stakeholder: receiver + donor + others + RM cash - ops cost = HQ net.
 
-    Donor credit (D9) = receiver value whenever the donor loses rental days, whatever the method.
+    Donor credit (D9) = receiver value whenever the donor's trucks move, whatever the method; a fee moves none.
     """
     margin = settings.margin[option.vehicle_class]
     receiver, donor, other = (x * margin for x in (option.receiver_days, option.donor_days, option.other_days))
     customer = option.method in CUSTOMER_METHODS
     moves = option.method in ("drive", "haul")
-    credit = receiver if option.donor_days < 0 else 0.0
+    credit = receiver if _trucks_moved(option) > 0 else 0.0
     signoffs = [name for name, needed in (("donor_branch", donor < 0), ("revenue_mgmt", customer), ("fleet_ops", moves))
                 if needed]
     return Ledger(hq_net=option.net_value, hq_days=option.receiver_days + option.donor_days + option.other_days,

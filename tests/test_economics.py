@@ -75,14 +75,14 @@ def test_plan_applies_actions_through_the_simulator():
     assert plan.lost_days_before == pytest.approx(21)
 
 
-def test_branch_impact_credit_only_when_donor_loses_days():
+def test_branch_impact_credits_every_donated_truck():
     plan_actions = [austin(300, trucks=2), austin(300, method="discount", donor="Waco", donor_days=-1, trucks=1.5),
                     austin(0, method="dropoff_fee", donor="Waco", trucks=3, gain=50)]
     n = three([], [])
     plan = plan_greedy(n, Settings()).model_copy(update={"actions": plan_actions})
     impact = {x.branch: x for x in branch_impact(n, Settings(), plan)}
-    assert impact["Dallas"].donor_credit == 0  # gave trucks it did not need
-    assert impact["Waco"].donor_credit == pytest.approx(5 * 75)  # the discount drained Waco
+    assert impact["Dallas"].donor_credit == pytest.approx(5 * 75)  # idle trucks still earn elsewhere
+    assert impact["Waco"].donor_credit == pytest.approx(5 * 75)  # discount credited; the fee moves no truck
     assert impact["Waco"].trucks_out == 1.5  # fee base-trip changes are not trucks
     assert impact["Austin"].trucks_in == 3.5
 
@@ -530,6 +530,13 @@ def test_ledger_discount_donor_gets_credit():
     led = stakeholder_ledger(austin(100, method="discount", donor_days=-1, net_value=4 * 75 - 100), Settings())
     assert led.donor_credit == 375 and led.rm_cash == -100 and led.ops_cost == 0
     assert led.signoffs == ["donor_branch", "revenue_mgmt"]
+
+
+def test_ledger_idle_donor_still_gets_credit():
+    from rebalance.economics import stakeholder_ledger
+    led = stakeholder_ledger(austin(300), Settings())
+    assert (led.donor_value, led.donor_credit, led.donor_score_with_credit) == (0, 375, 375)
+    assert led.signoffs == ["fleet_ops"]  # credit alone needs no donor sign-off
 
 
 def test_ledger_signoffs_by_method():
