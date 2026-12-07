@@ -1,9 +1,9 @@
 import pytest
 
-from economics import (add_change, branch_impact, days_recovered, discount_money, drive_cost,
+from rebalance.economics import (add_change, branch_impact, days_recovered, discount_money, drive_cost,
                        dropoff_fee_money, evaluate_options, haul_cost, lost_rental_days, net_flow,
                        plan_greedy, ramp_change, spare_trucks, step_change, stock_path)
-from models import Branch, BranchStock, CLASSES, Lane, Network, Settings
+from rebalance.models import Branch, BranchStock, CLASSES, Lane, Network, Settings
 
 
 def network(rows, lanes=()):
@@ -111,7 +111,7 @@ def test_greedy_tie_prefers_lower_cost_before_method_name():
 
 
 def test_each_selected_action_keeps_its_donor_above_buffer():
-    from data import make_network
+    from rebalance.data import make_network
     n, settings = make_network(), Settings()
     plan, paths = plan_greedy(n, settings), plan_greedy(n, settings).paths_before
     demand = {f"{row.branch}|{row.vehicle_class}": row.demand_per_day for row in n.stock}

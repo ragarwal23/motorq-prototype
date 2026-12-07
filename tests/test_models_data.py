@@ -1,9 +1,9 @@
 from pydantic import ValidationError
 import pytest
 
-from data import make_network
-from economics import plan_greedy
-from models import Branch, BranchStock, Network, Settings
+from rebalance.data import make_network
+from rebalance.economics import plan_greedy
+from rebalance.models import Branch, BranchStock, Network, Settings
 
 
 def test_network_is_deterministic_and_complete():

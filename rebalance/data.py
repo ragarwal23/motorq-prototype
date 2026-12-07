@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import random
 
-from models import Branch, BranchStock, CLASSES, Lane, Network
+from rebalance.models import Branch, BranchStock, CLASSES, Lane, Network
 
 _BRANCHES = [
     ("Dallas", 32.78, -96.80), ("Fort Worth", 32.76, -97.33),

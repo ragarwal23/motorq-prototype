@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 
-from models import BranchImpact, Lane, Money, Network, Option, Plan, Settings, VehicleClass
+from rebalance.models import BranchImpact, Lane, Money, Network, Option, Plan, Settings, VehicleClass
 
 PRICE_METHODS = {"discount", "dropoff_fee"}
 MAX_ROUNDS = 100

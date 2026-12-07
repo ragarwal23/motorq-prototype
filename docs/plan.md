@@ -2,7 +2,7 @@
 
 ## Status
 - v2, 2026-12-07 ~10:45 CT. Covers **data and math only**. UI and AI come in a later plan.
-- Problem and assumptions: `PLANNING_TEMPLATE.md`. Repo rules: `CLAUDE.md`.
+- Problem and assumptions: `docs/PLANNING.md`. Repo rules: `CLAUDE.md`.
 - Gate: the engine prints correct recommendations by **11:40**.
 
 ## Goal
@@ -14,7 +14,7 @@ Build a calculator that, for each branch that's short on a truck type, scores ev
 ## Done when (exit 0 = pass)
 1. `.venv/bin/python -m pytest -q` → all tests pass.
 2. Plan prints:
-   `.venv/bin/python -c "from data import make_network; from models import Settings; from economics import plan_greedy; p=plan_greedy(make_network(), Settings()); [print(a.method,a.donor,'->',a.receiver,a.vehicle_class,a.trucks,round(a.net_value)) for a in p.actions]; assert p.actions and p.total_net_value>0 and p.lost_days_after<p.lost_days_before"`
+   `.venv/bin/python -c "from rebalance.data import make_network; from rebalance.models import Settings; from rebalance.economics import plan_greedy; p=plan_greedy(make_network(), Settings()); [print(a.method,a.donor,'->',a.receiver,a.vehicle_class,a.trucks,round(a.net_value)) for a in p.actions]; assert p.actions and p.total_net_value>0 and p.lost_days_after<p.lost_days_before"`
 3. Demo data shows every kind of winner: `pytest tests/test_models_data.py::test_demo_shows_every_option -q`.
    Source = **initial per-gap winners**: for each short (branch, class) in `Plan.gap_options`, the option with the highest net value
    (ties → same sort key as greedy; `nothing` wins when no feasible option is > 0). Across all gaps those winners must include
@@ -24,14 +24,14 @@ Build a calculator that, for each branch that's short on a truck type, scores ev
 | Path | Why |
 |---|---|
 | `pytest.ini` | `pythonpath = .` so tests can import the modules |
-| `models.py` | Pydantic inputs and results, with validation |
-| `data.py` | seeded synthetic network of 7 Texas branches |
-| `economics.py` | ALL the math, as pure functions |
+| `rebalance/models.py` | Pydantic inputs and results, with validation |
+| `rebalance/data.py` | seeded synthetic network of 7 Texas branches |
+| `rebalance/economics.py` | ALL the math, as pure functions |
 | `tests/test_models_data.py` | validation, determinism, demo coverage |
 | `tests/test_economics.py` | every economics function |
 
 Budgets: 6 files · economics ≤ 300 LOC · models/data ≤ 130 · tests ≤ 300 each · 0 new dependencies.
-Banned: LP/optimizer libraries, config files, class hierarchies for options, math outside `economics.py`.
+Banned: LP/optimizer libraries, config files, class hierarchies for options, math outside `rebalance/economics.py`.
 
 ## Key decisions (closed)
 1. **Each branch gets a daily truck count** for the next 7 days. Timing and the steady drain fall out naturally.
