@@ -129,3 +129,14 @@ class BranchImpact(BaseModel):
     local_value_change: float
     donor_credit: float
     scorecard_with_credit: float
+
+
+class ValueBreakdown(BaseModel):
+    """One option's net value as a plain sum: days x profit/day + other gain - cost."""
+    days_recovered: float
+    profit_per_day: float
+    capacity_value: float
+    other_gain: float
+    cost: float
+    net_value: float
+    worth_doing: bool

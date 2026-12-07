@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 from typing import Literal
 
-from rebalance.models import BranchImpact, Lane, Money, Network, Option, Plan, Settings, VehicleClass
+from rebalance.models import BranchImpact, Lane, Money, Network, Option, Plan, Settings, ValueBreakdown, VehicleClass
 
 CUSTOMER_METHODS = {"discount", "dropoff_fee", "relocation"}
 MAX_ROUNDS = 100
@@ -292,3 +292,21 @@ def branch_impact(network: Network, settings: Settings, plan: Plan) -> list[Bran
                                     local_value_change=local_value, donor_credit=credit,
                                     scorecard_with_credit=local_value + credit))
     return impacts
+
+
+# --- 5. Show the decision ----------------------------------------------------------------------
+
+def capacity_value(days: float, profit_per_day: float) -> float:
+    """Rentable days recovered x profit per day (days may be negative when a donor loses rentals)."""
+    _nonnegative(profit_per_day)
+    return days * profit_per_day
+
+
+def value_breakdown(option: Option, profit_per_day: float) -> ValueBreakdown:
+    """Split an option's net value into capacity value + other gain - cost; worth doing only if net > 0."""
+    days = option.receiver_days + option.donor_days
+    capacity = capacity_value(days, profit_per_day)
+    net = capacity + option.gain - option.cost
+    return ValueBreakdown(days_recovered=days, profit_per_day=profit_per_day, capacity_value=capacity,
+                          other_gain=option.gain, cost=option.cost, net_value=net,
+                          worth_doing=option.feasible and net > 0)

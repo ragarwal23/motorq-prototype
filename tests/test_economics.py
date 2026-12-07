@@ -2,7 +2,8 @@ import pytest
 
 from rebalance.economics import (add_change, branch_impact, days_recovered, discount_money, drive_cost,
                        dropoff_fee_money, evaluate_options, haul_cost, lost_rental_days, net_flow,
-                       plan_greedy, ramp_change, spare_trucks, step_change, stock_path, trip_route, lever_category, gap_kind)
+                       plan_greedy, ramp_change, spare_trucks, step_change, stock_path, trip_route, lever_category, gap_kind,
+                       capacity_value, value_breakdown)
 from rebalance.models import Branch, BranchStock, CLASSES, Lane, Network, Option, Settings
 
 
@@ -187,3 +188,50 @@ def test_relocation_used_once_per_route():
     plan = plan_greedy(n, Settings())
     deals = [a for a in plan.actions if a.method == "relocation"]
     assert len(deals) == 1
+
+
+# --- Decision math shown in the UI -----------------------------------------------------------
+
+def austin(cost, **kw):
+    fields = dict(method="drive", donor="Dallas", receiver="Austin", vehicle_class="moving_truck", trucks=1,
+                  receiver_days=5, cost=cost, net_value=5 * 75 - cost)
+    fields.update(kw)
+    return Option(**fields)
+
+
+def test_value_breakdown_austin_worth_doing():
+    b = value_breakdown(austin(300), 75)
+    assert (b.days_recovered, b.capacity_value, b.cost, b.net_value, b.worth_doing) == (5, 375, 300, 75, True)
+
+
+def test_value_breakdown_austin_not_worth_doing():
+    b = value_breakdown(austin(500), 75)
+    assert (b.net_value, b.worth_doing) == (-125, False)
+
+
+def test_value_breakdown_zero_net_is_not_worth_doing():
+    assert not value_breakdown(austin(375), 75).worth_doing
+
+
+def test_value_breakdown_infeasible_is_not_worth_doing():
+    assert not value_breakdown(austin(0, feasible=False, note="no spare trucks", net_value=0, receiver_days=0), 75).worth_doing
+
+
+def test_value_breakdown_pricing_matches_engine_net():
+    n = network([("Dallas", "pickup", 10, 1), ("Austin", "pickup", 0, 2)],
+                [Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=4)])
+    settings = Settings()
+    paths = {f"{x.branch}|{x.vehicle_class}": stock_path(x.on_hand, net_flow(n.lanes, x.branch, x.vehicle_class), 7) for x in n.stock}
+    priced = [o for o in evaluate_options(n, settings, paths, "Dallas", "Austin", "pickup") if o.feasible and o.gain]
+    assert priced
+    for option in priced:
+        b = value_breakdown(option, settings.margin["pickup"])
+        assert b.other_gain == option.gain
+        assert b.net_value == pytest.approx(option.net_value, abs=1e-9)
+
+
+def test_capacity_value_zero_and_negative_rate():
+    assert capacity_value(0, 75) == 0
+    assert capacity_value(-2, 75) == -150
+    with pytest.raises(ValueError):
+        capacity_value(5, -1)
