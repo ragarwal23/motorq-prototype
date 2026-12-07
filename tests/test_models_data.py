@@ -2,7 +2,7 @@ from pydantic import ValidationError
 import pytest
 
 from rebalance.data import make_network
-from rebalance.economics import plan_greedy, rank
+from rebalance.economics import gap_kind, plan_greedy, rank
 from rebalance.models import Branch, BranchStock, Network, Settings
 
 
@@ -31,3 +31,11 @@ def test_demo_shows_every_option():
     assert {"drive", "haul", "nothing"} <= winners
     assert winners & {"discount", "dropoff_fee"}
     assert not any(action.donor == "Waco" and action.receiver == "Austin" for action in plan.actions)
+    assert "relocation" in {action.method for action in plan.actions}
+    assert not any(action.receiver == "El Paso" for action in plan.actions)
+
+
+def test_demo_has_steady_drains():
+    lanes = make_network().lanes
+    for branch, cls in (("Austin", "moving_truck"), ("Fort Worth", "moving_truck"), ("Houston", "pickup")):
+        assert gap_kind(lanes, branch, cls) == "steady drain"

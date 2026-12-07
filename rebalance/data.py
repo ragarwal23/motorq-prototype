@@ -21,7 +21,7 @@ _MILES = {"Dallas": {"Fort Worth": 35, "Austin": 200, "San Antonio": 275, "Houst
 _SCENARIO = {
     ("Dallas", "moving_truck"): (25, 6), ("Fort Worth", "moving_truck"): (2, 6),   # drive: short hop
     ("Austin", "moving_truck"): (2, 8), ("Waco", "moving_truck"): (7, 6),          # price lever: busy Dallas-Austin route
-    ("San Antonio", "pickup"): (35, 7), ("Houston", "pickup"): (1, 11),            # haul: many pickups
+    ("San Antonio", "pickup"): (35, 7), ("Houston", "pickup"): (3, 11),            # haul: many pickups, then a relocation deal
     ("El Paso", "box_truck"): (1, 5),                                              # nothing: 550+ miles from everyone
 }
 
@@ -42,10 +42,11 @@ def make_network(seed: int = 7) -> Network:
             hand, demand = _SCENARIO.get((name, cls), base[cls])
             stock.append(BranchStock(branch=name, vehicle_class=cls, on_hand=hand,
                                      demand_per_day=round(demand * rng.uniform(.9, 1.1), 2)))
-    lanes = [
-        Lane(origin="Dallas", dest="Austin", vehicle_class="moving_truck", trips_per_day=6),
+    lanes = [  # one-sided traffic: Austin, Fort Worth and Houston drain every day (the "leaky bucket")
+        Lane(origin="Dallas", dest="Austin", vehicle_class="moving_truck", trips_per_day=4),
         Lane(origin="Austin", dest="Dallas", vehicle_class="moving_truck", trips_per_day=6),
         Lane(origin="Dallas", dest="Fort Worth", vehicle_class="moving_truck", trips_per_day=1),
-        Lane(origin="Fort Worth", dest="Dallas", vehicle_class="moving_truck", trips_per_day=1),
+        Lane(origin="Fort Worth", dest="Dallas", vehicle_class="moving_truck", trips_per_day=2),
+        Lane(origin="Houston", dest="San Antonio", vehicle_class="pickup", trips_per_day=1),
     ]
     return Network(branches=[Branch(name=n, lat=lat, lon=lon) for n, lat, lon in _BRANCHES], miles=miles, stock=stock, lanes=lanes)
