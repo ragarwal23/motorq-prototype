@@ -25,6 +25,16 @@ def test_app_tags_gaps_and_shows_lever_column():
     assert "lever" in at.dataframe[0].value.columns
 
 
+def test_app_shows_lever_and_relocation_inputs():
+    at = AppTest.from_file(APP).run(timeout=30)
+    labels = {x.label for x in at.number_input}
+    assert {"Takers per day", "Incentive per truck", "Max miles"} <= labels
+    assert "Relocation deals" in {x.value for x in at.subheader}
+    takers = next(x for x in at.number_input if x.label == "Takers per day")
+    takers.set_value(0).run()
+    assert not at.exception
+
+
 def test_invalid_settings_show_friendly_error():
     at = AppTest.from_file(APP).run(timeout=30)
     at.number_input[2].set_value(-1).run()

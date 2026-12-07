@@ -71,11 +71,17 @@ with st.sidebar:
     response = st.slider("Response", 0.0, 1.0, 0.30)
     price_delay = st.number_input("Price delay", min_value=0, value=2)
     price_range = st.slider("Response range", 0.0, 1.0, 0.50)
+    st.subheader("Relocation deals")
+    relocation_takers = st.number_input("Takers per day", min_value=0.0, value=1.0)
+    relocation_incentive = st.number_input("Incentive per truck", min_value=0.0, value=40.0)
+    relocation_max_miles = st.number_input("Max miles", min_value=0.0, value=300.0)
 
 try:
     settings = Settings(horizon=horizon, buffer=buffer, margin=margin, drive_per_mile=drive_per_mile,
         drive_days=drive_days, haul_per_mile=haul_per_mile, haul_days=haul_days, discount=discount,
-        dropoff_fee=dropoff_fee, response=response, price_delay=price_delay, price_range=price_range)
+        dropoff_fee=dropoff_fee, response=response, price_delay=price_delay, price_range=price_range,
+        relocation_takers=relocation_takers, relocation_incentive=relocation_incentive,
+        relocation_max_miles=relocation_max_miles)
 except ValidationError as exc:
     field = ".".join(str(x) for x in exc.errors()[0]["loc"])
     st.error(f"Please correct {field}: {exc.errors()[0]['msg']}")
