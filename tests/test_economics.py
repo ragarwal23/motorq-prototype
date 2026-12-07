@@ -1,8 +1,7 @@
 import pytest
 
-from rebalance.economics import (add_change, branch_impact, days_recovered, discount_money, drive_cost,
-                       dropoff_fee_money, evaluate_options, haul_cost, lost_rental_days, net_flow,
-                       plan_greedy, ramp_change, spare_trucks, step_change, stock_path, trip_route, lever_category, gap_kind,
+from rebalance.economics import (branch_impact, drive_cost, evaluate_options, haul_cost, lost_rental_days, net_flow,
+                       plan_greedy, spare_trucks, trip_route, lever_category, gap_kind,
                        best_per_method, capacity_value, shortages, value_breakdown)
 from rebalance.models import Branch, BranchStock, CLASSES, Lane, Network, Option, Settings
 
@@ -21,34 +20,26 @@ def network(rows, lanes=()):
 def test_paths_flows_changes_and_zero_cases():
     lanes = [Lane(origin="Dallas", dest="Austin", vehicle_class="pickup", trips_per_day=2)]
     assert net_flow(lanes, "Austin", "pickup") == 2
-    assert stock_path(3, -1, 5) == [3, 2, 1, 0, 0]
     assert lost_rental_days([0, 2], 2) == 2
     assert spare_trucks([4, 3], 2, 1) == 0
-    assert step_change(2, 1, 4) == [0, 2, 2, 2]
-    assert ramp_change(2, 1, 4) == [0, 2, 4, 6]
-    assert add_change([0, 1], [-3, 2]) == [0, 3]
-    assert days_recovered([0, 0], 1, [1, 1]) == 2
 
 
-@pytest.mark.parametrize("fn,args", [(stock_path, (-1, 0, 1)), (drive_cost, (-1, 1, 1)),
-    (haul_cost, (1, 1, 0, 1)), (discount_money, (1, -1, 1, 1, 1)), (dropoff_fee_money, (1, 1, -1, 1, 1))])
+@pytest.mark.parametrize("fn,args", [(drive_cost, (-1, 1, 1)), (haul_cost, (1, 1, 0, 1)),
+                                    (lost_rental_days, ([1], -1)), (spare_trucks, ([1], 1, -1))])
 def test_negative_or_invalid_inputs_raise(fn, args):
     with pytest.raises(ValueError):
         fn(*args)
 
 
-def test_cost_and_price_money():
+def test_move_costs():
     assert drive_cost(200, 3, 1.8) == 1080
     assert haul_cost(200, 3, 2, 3) == 1200
-    assert discount_money(10, .3, 25, 75, 5).model_dump() == {"gain": 1125.0, "cost": 1625.0}
-    assert dropoff_fee_money(10, .3, 50, 75, 5).model_dump() == {"gain": 1750.0, "cost": 1125.0}
 
 
 def test_worked_moves_choose_best_truck_count():
     n = network([("Dallas", "moving_truck", 4, 0), ("Austin", "moving_truck", 0, 3)])
     settings = Settings(buffer=1)
-    paths = {"Dallas|moving_truck": [4] * 7, "Austin|moving_truck": [0] * 7}
-    options = {x.method: x for x in evaluate_options(n, settings, paths, "Dallas", "Austin", "moving_truck")}
+    options = {x.method: x for x in evaluate_options(n, settings, [], "Dallas", "Austin", "moving_truck")}
     assert options["drive"].trucks == 3
     assert options["drive"].net_value == pytest.approx(270)
     assert options["haul"].trucks == 2
@@ -57,33 +48,50 @@ def test_worked_moves_choose_best_truck_count():
 
 def test_infeasible_price_donor_and_late_price():
     lanes = [Lane(origin="Dallas", dest="Austin", vehicle_class="pickup", trips_per_day=5)]
-    n = network([("Dallas", "pickup", 3, 2), ("Austin", "pickup", 0, 3)], lanes)
-    paths = {"Dallas|pickup": [3] * 7, "Austin|pickup": [0] * 7}
-    choices = {x.method: x for x in evaluate_options(n, Settings(), paths, "Dallas", "Austin", "pickup")}
+    n = network([("Dallas", "pickup", 30, 2), ("Austin", "pickup", 0, 30)], lanes)
+    choices = {x.method: x for x in evaluate_options(n, Settings(), [], "Dallas", "Austin", "pickup")}
     assert not choices["discount"].feasible
     assert "would leave Dallas short" in choices["discount"].note
-    late = evaluate_options(n, Settings(price_delay=7), paths, "Dallas", "Austin", "pickup")
+    late = evaluate_options(n, Settings(price_delay=7), [], "Dallas", "Austin", "pickup")
     assert not {x.method for x in late if x.feasible} & {"discount", "dropoff_fee"}
 
 
 def test_price_options_require_traffic_on_the_correct_route():
     n = network([("Dallas", "pickup", 10, 0), ("Austin", "pickup", 0, 3)])
-    paths = {"Dallas|pickup": [10] * 7, "Austin|pickup": [0] * 7}
-    choices = {x.method: x for x in evaluate_options(n, Settings(), paths, "Dallas", "Austin", "pickup")}
+    choices = {x.method: x for x in evaluate_options(n, Settings(), [], "Dallas", "Austin", "pickup")}
     for method in ("discount", "dropoff_fee"):
         assert not choices[method].feasible
         assert choices[method].note == "no traffic on the route"
 
 
-def test_plan_applies_stored_changes_and_credit():
+def test_plan_applies_actions_through_the_simulator():
+    from rebalance.economics import adjustment_for
     n = network([("Dallas", "moving_truck", 4, 0), ("Austin", "moving_truck", 0, 3)])
     plan = plan_greedy(n, Settings())
-    assert plan.actions and plan.lost_days_after <= plan.lost_days_before
-    action = plan.actions[0]
-    assert plan.paths_after[f"{action.donor}|{action.vehicle_class}"] == add_change(
-        plan.paths_before[f"{action.donor}|{action.vehicle_class}"], action.donor_change)
-    donor = next(x for x in branch_impact(n, Settings(), plan) if x.branch == action.donor)
-    assert donor.donor_credit == pytest.approx(action.receiver_days * Settings().margin[action.vehicle_class])
+    assert plan.actions and plan.lost_days_after < plan.lost_days_before
+    after = simulate_class(n, "moving_truck", 7, [a for x in plan.actions for a in adjustment_for(x, Settings())])
+    assert plan.paths_after["Austin|moving_truck"] == after.stock["Austin"]
+    assert plan.paths_before["Austin|moving_truck"] == simulate_class(n, "moving_truck", 7, []).stock["Austin"]
+    assert plan.lost_days_before == pytest.approx(21)
+
+
+def test_branch_impact_credit_only_when_donor_loses_days():
+    plan_actions = [austin(300, trucks=2), austin(300, method="discount", donor="Waco", donor_days=-1, trucks=1.5),
+                    austin(0, method="dropoff_fee", donor="Waco", trucks=3, gain=50)]
+    n = three([], [])
+    plan = plan_greedy(n, Settings()).model_copy(update={"actions": plan_actions})
+    impact = {x.branch: x for x in branch_impact(n, Settings(), plan)}
+    assert impact["Dallas"].donor_credit == 0  # gave trucks it did not need
+    assert impact["Waco"].donor_credit == pytest.approx(5 * 75)  # the discount drained Waco
+    assert impact["Waco"].trucks_out == 1.5  # fee base-trip changes are not trucks
+    assert impact["Austin"].trucks_in == 3.5
+
+
+def test_gap_options_measured_against_baseline():
+    n = network([("Dallas", "moving_truck", 8, 0), ("Austin", "moving_truck", 0, 3)])
+    plan = plan_greedy(n, Settings())
+    assert plan.actions
+    assert plan.gap_options["Austin|moving_truck"] == evaluate_options(n, Settings(), [], "Dallas", "Austin", "moving_truck")
 
 
 def test_no_shortages_has_empty_plan():
@@ -111,16 +119,21 @@ def test_greedy_tie_prefers_lower_cost_before_method_name():
     assert plan_greedy(n, settings).actions[0].method == "haul"
 
 
-def test_each_selected_action_keeps_its_donor_above_buffer():
+def test_each_selected_action_keeps_its_donor_safe():
     from rebalance.data import make_network
+    from rebalance.economics import adjustment_for
     n, settings = make_network(), Settings()
-    plan, paths = plan_greedy(n, settings), plan_greedy(n, settings).paths_before
-    demand = {f"{row.branch}|{row.vehicle_class}": row.demand_per_day for row in n.stock}
+    plan = plan_greedy(n, settings)
+    demand = {(row.branch, row.vehicle_class): row.demand_per_day for row in n.stock}
+    applied = {cls: [] for cls in CLASSES}
     for action in plan.actions:
-        donor_key, receiver_key = f"{action.donor}|{action.vehicle_class}", f"{action.receiver}|{action.vehicle_class}"
-        paths[donor_key] = add_change(paths[donor_key], action.donor_change)
-        paths[receiver_key] = add_change(paths[receiver_key], action.receiver_change)
-        assert min(paths[donor_key]) >= demand[donor_key] + settings.buffer
+        if action.method in ("drive", "haul", "discount", "relocation"):
+            cls = action.vehicle_class
+            before = simulate_class(n, cls, settings.horizon, applied[cls]).stock[action.donor]
+            after = simulate_class(n, cls, settings.horizon, applied[cls] + adjustment_for(action, settings)).stock[action.donor]
+            floor = demand[(action.donor, cls)] + settings.buffer
+            assert all(a >= min(b, floor) - 1e-9 for a, b in zip(after, before))
+        applied[action.vehicle_class] += adjustment_for(action, settings)
 
 
 def test_trip_route_reverses_only_dropoff_fee():
@@ -147,21 +160,19 @@ def test_gap_kind_negative_zero_positive_flow():
     assert lever_category("relocation") == "customer"
 
 
-def relocation(n, settings, donor_hand=10):
-    paths = {"Dallas|pickup": [donor_hand] * 7, "Austin|pickup": [0] * 7}
-    return next(x for x in evaluate_options(n, settings, paths, "Dallas", "Austin", "pickup") if x.method == "relocation")
+def relocation(n, settings):
+    return next(x for x in evaluate_options(n, settings, [], "Dallas", "Austin", "pickup") if x.method == "relocation")
 
 
 def test_relocation_cost_only_on_moved_trucks():
-    lanes = [Lane(origin="Dallas", dest="Austin", vehicle_class="pickup", trips_per_day=5)]
-    n = network([("Dallas", "pickup", 10, 0), ("Austin", "pickup", 0, 3)], lanes)
+    lanes = [Lane(origin="Dallas", dest="Austin", vehicle_class="pickup", trips_per_day=5),
+             Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=5)]
+    n = network([("Dallas", "pickup", 30, 0), ("Austin", "pickup", 0, 3)], lanes)
     settings = Settings(relocation_takers=1, relocation_incentive=40)
     deal = relocation(n, settings)
     assert deal.feasible and deal.trucks == 5 and deal.gain == 0
     assert deal.cost == pytest.approx(40 * 1 * 5)  # 5 active days, 1 taker a day, paid only on moved trucks
-    assert deal.receiver_change == [0, 0, 0, 1, 2, 3, 4]
-    discount = next(x for x in evaluate_options(n, settings, {"Dallas|pickup": [10] * 7, "Austin|pickup": [0] * 7},
-                                                "Dallas", "Austin", "pickup") if x.method == "discount")
+    discount = next(x for x in evaluate_options(n, settings, [], "Dallas", "Austin", "pickup") if x.method == "discount")
     assert deal.cost < discount.cost  # the discount also pays riders who would travel anyway
     assert deal.low <= deal.net_value <= deal.high and deal.low < deal.high
 
@@ -172,7 +183,7 @@ def test_relocation_infeasible_cases():
     assert relocation(n, Settings(price_delay=7)).note == "too late to act this week"
     assert relocation(n, Settings(relocation_max_miles=100)).note == "too far for a relocation deal"
     short = network([("Dallas", "pickup", 3, 2), ("Austin", "pickup", 0, 3)])
-    assert relocation(short, Settings(), donor_hand=3).note == "would leave Dallas short"
+    assert relocation(short, Settings()).note == "would leave Dallas short"
     for settings in (Settings(relocation_takers=0), Settings(price_delay=7), Settings(relocation_max_miles=100)):
         assert not relocation(n, settings).feasible
 
@@ -204,6 +215,11 @@ def test_value_breakdown_austin_worth_doing():
     assert (b.days_recovered, b.capacity_value, b.cost, b.net_value, b.worth_doing) == (5, 375, 300, 75, True)
 
 
+def test_value_breakdown_counts_third_party_days():
+    b = value_breakdown(austin(300, other_days=-2, net_value=-75), 75)
+    assert (b.days_recovered, b.net_value) == (3, -75)
+
+
 def test_value_breakdown_austin_not_worth_doing():
     b = value_breakdown(austin(500), 75)
     assert (b.net_value, b.worth_doing) == (-125, False)
@@ -219,10 +235,10 @@ def test_value_breakdown_infeasible_is_not_worth_doing():
 
 def test_value_breakdown_pricing_matches_engine_net():
     n = network([("Dallas", "pickup", 10, 1), ("Austin", "pickup", 0, 2)],
-                [Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=4)])
+                [Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=4),
+                 Lane(origin="Dallas", dest="Austin", vehicle_class="pickup", trips_per_day=4)])
     settings = Settings()
-    paths = {f"{x.branch}|{x.vehicle_class}": stock_path(x.on_hand, net_flow(n.lanes, x.branch, x.vehicle_class), 7) for x in n.stock}
-    priced = [o for o in evaluate_options(n, settings, paths, "Dallas", "Austin", "pickup") if o.feasible and o.gain]
+    priced = [o for o in evaluate_options(n, settings, [], "Dallas", "Austin", "pickup") if o.feasible and o.gain]
     assert priced
     for option in priced:
         b = value_breakdown(option, settings.margin["pickup"])
@@ -270,3 +286,211 @@ def test_shortages_zero_margin_and_none():
     assert [(x.branch, x.lost_days, x.value_at_stake, x.kind) for x in found] == [("Austin", 14, 0, "one-off")]
     calm = network([])
     assert shortages(calm, Settings(), plan_greedy(calm, Settings())) == []
+
+
+# --- Phase A: one-way-first simulator (D3/D4) ----------------------------------------------
+
+from rebalance.economics import simulate_class
+from rebalance.models import Adjustment
+
+
+def fixture():
+    """Hand-built Austin case: 2 trucks, demand 8; Dallas 30 trucks, demand 6; 6 out and 4 back a day."""
+    return network([("Austin", "pickup", 2, 8), ("Dallas", "pickup", 30, 6)], [
+        Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=6),
+        Lane(origin="Dallas", dest="Austin", vehicle_class="pickup", trips_per_day=4)])
+
+
+def three(rows, lanes):
+    names = ("Dallas", "Austin", "Waco")
+    branches = [Branch(name=x, lat=0, lon=0) for x in names]
+    stock = [BranchStock(branch=b, vehicle_class=c, on_hand=h, demand_per_day=d) for b, c, h, d in rows]
+    stock += [BranchStock(branch=x, vehicle_class=c, on_hand=10, demand_per_day=0) for x in names for c in CLASSES
+              if not any(s.branch == x and s.vehicle_class == c for s in stock)]
+    miles = {a: {b: 100 for b in names if b != a} for a in names}
+    return Network(branches=branches, miles=miles, stock=stock, lanes=list(lanes))
+
+
+def test_simulate_one_way_first_on_fixture():
+    result = simulate_class(fixture(), "pickup", 4, [])
+    assert result.stock["Austin"] == [2, 4, 4, 4]
+    assert result.trips["Austin|Dallas"]["base"] == [2, 4, 4, 4]
+    assert result.lost["Austin"] == pytest.approx(42)
+    assert result.served["Austin"] == pytest.approx(14)  # one-way only; no local rentals served
+    assert result.served["Dallas"] == pytest.approx(4 * (4 + 6))
+
+
+def test_simulate_move_out_before_one_way():
+    n = network([("Austin", "pickup", 1, 0), ("Dallas", "pickup", 0, 0)],
+                [Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=6)])
+    move = Adjustment(kind="move", origin="Austin", dest="Dallas", amount=1, from_day=0, arrive_day=2)
+    result = simulate_class(n, "pickup", 3, [move])
+    assert result.trips["Austin|Dallas"]["base"] == [0, 0, 0]
+    assert result.stock["Dallas"] == [0, 0, 1]
+
+
+def test_simulate_tiers_base_before_induced_before_relocation():
+    n = network([("Austin", "pickup", 3, 0), ("Dallas", "pickup", 0, 0)],
+                [Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=2)])
+    result = simulate_class(n, "pickup", 1, [
+        Adjustment(kind="scale", origin="Austin", dest="Dallas", amount=1.5),
+        Adjustment(kind="extra", origin="Austin", dest="Dallas", amount=2)])
+    trips = result.trips["Austin|Dallas"]
+    assert (trips["base"], trips["induced"], trips["relocation"]) == ([2], [1], [0])
+    assert result.served["Austin"] == 3  # relocation riders are not rental days
+
+
+def test_simulate_fee_shrinks_base_demand():
+    n = network([("Austin", "pickup", 10, 0), ("Dallas", "pickup", 0, 0)],
+                [Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=4)])
+    result = simulate_class(n, "pickup", 2, [Adjustment(kind="scale", origin="Austin", dest="Dallas", amount=.5, from_day=1)])
+    assert result.trips["Austin|Dallas"]["base"] == [4, 2]
+    assert result.lost["Austin"] == 0  # customers put off by a fee are not lost rentals of the branch
+
+
+def test_simulate_splits_capped_origin_across_lanes():
+    n = three([("Austin", "pickup", 3, 0)], [Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=4),
+                                              Lane(origin="Austin", dest="Waco", vehicle_class="pickup", trips_per_day=2)])
+    result = simulate_class(n, "pickup", 1, [])
+    assert result.trips["Austin|Dallas"]["base"] == [2]
+    assert result.trips["Austin|Waco"]["base"] == [1]
+
+
+def test_simulate_exact_stock_for_one_way_demand():
+    n = network([("Austin", "pickup", 6, 1), ("Dallas", "pickup", 0, 0)],
+                [Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=6)])
+    result = simulate_class(n, "pickup", 2, [])
+    assert result.trips["Austin|Dallas"]["base"] == [6, 0]
+    assert result.lost["Austin"] == pytest.approx(1 + 7)
+
+
+def test_simulate_arrivals_next_morning():
+    result = simulate_class(fixture(), "pickup", 2, [])
+    assert result.stock["Dallas"] == [30, 30 - 4 + 2]
+
+
+def test_simulate_zero_stock_and_horizon_one():
+    n = network([("Austin", "pickup", 0, 8), ("Dallas", "pickup", 0, 0)],
+                [Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=6)])
+    result = simulate_class(n, "pickup", 1, [])
+    assert result.stock["Austin"] == [0]
+    assert result.lost["Austin"] == 14
+
+
+def test_simulate_rejects_negative():
+    with pytest.raises(ValueError):
+        simulate_class(fixture(), "pickup", 0, [])
+    with pytest.raises(ValueError):
+        simulate_class(fixture(), "pickup", 2, [Adjustment(kind="move", origin="Austin", dest="Dallas", amount=-1)])
+    with pytest.raises(ValueError):
+        simulate_class(fixture(), "pickup", 2, [Adjustment(kind="move", origin="Austin", dest="Nowhere", amount=1)])
+
+
+def test_adjustment_for_each_method():
+    from rebalance.economics import adjustment_for
+    s = Settings(drive_days=1, haul_days=2, response=.3, price_delay=2, relocation_takers=1.5)
+    opt = lambda method, trucks=0: Option(method=method, donor="Dallas", receiver="Austin", vehicle_class="pickup", trucks=trucks)
+    as_tuple = lambda method, **kw: [(a.kind, a.origin, a.dest, a.amount, a.from_day, a.arrive_day)
+                                     for a in adjustment_for(opt(method, 3), s, **kw)]
+    assert as_tuple("drive") == [("move", "Dallas", "Austin", 3, 0, 1)]
+    assert as_tuple("haul") == [("move", "Dallas", "Austin", 3, 0, 2)]
+    assert as_tuple("discount") == [("scale", "Dallas", "Austin", 1.3, 2, 0)]
+    assert as_tuple("dropoff_fee") == [("scale", "Austin", "Dallas", .7, 2, 0)]
+    assert as_tuple("relocation") == [("extra", "Dallas", "Austin", 1.5, 2, 0)]
+    assert as_tuple("discount", response=.5) == [("scale", "Dallas", "Austin", 1.5, 2, 0)]
+
+
+def test_adjustment_for_nothing_is_empty():
+    from rebalance.economics import adjustment_for
+    assert adjustment_for(Option(method="nothing", donor="Dallas", receiver="Austin", vehicle_class="pickup"), Settings()) == []
+
+
+def test_lane_trips_sums_one_tier_from_a_day():
+    from rebalance.economics import lane_trips
+    result = simulate_class(fixture(), "pickup", 4, [])
+    assert lane_trips(result, "Austin", "Dallas", "base", 1) == 12
+    assert lane_trips(result, "Austin", "Dallas", "induced", 0) == 0
+    assert lane_trips(result, "Waco", "Dallas", "base", 0) == 0
+
+
+def options_for(n, settings=None, donor="Dallas", receiver="Austin", cls="pickup", applied=()):
+    return {x.method: x for x in evaluate_options(n, settings or Settings(), list(applied), donor, receiver, cls)}
+
+
+def test_fee_on_empty_origin_has_no_effect_and_is_infeasible():
+    n = network([("Austin", "pickup", 0, 8), ("Dallas", "pickup", 30, 6)], fixture().lanes)
+    fee = options_for(n)["dropoff_fee"]
+    assert not fee.feasible
+    assert fee.note == "no effect on Austin: no trucks to keep"
+    assert fee.receiver_days == 0
+
+
+def test_fee_revenue_on_served_base_trips_only():
+    n = network([("Austin", "pickup", 6, 5), ("Dallas", "pickup", 30, 0)],
+                [Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=4),
+                 Lane(origin="Dallas", dest="Austin", vehicle_class="pickup", trips_per_day=3)])
+    fee = options_for(n)["dropoff_fee"]
+    assert fee.feasible and fee.receiver_days > 0
+    assert fee.gain == pytest.approx(50 * 4 * .7 * 5)  # charged on trips that still go, from the start day
+    assert fee.net_value == pytest.approx((fee.receiver_days + fee.donor_days + fee.other_days) * 45 + fee.gain - fee.cost)
+
+
+def test_discount_paid_on_served_trips():
+    n = network([("Austin", "pickup", 0, 3), ("Dallas", "pickup", 30, 0)],
+                [Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=4),
+                 Lane(origin="Dallas", dest="Austin", vehicle_class="pickup", trips_per_day=4)])
+    discount = options_for(n)["discount"]
+    assert discount.feasible
+    assert discount.cost == pytest.approx(25 * 4 * 1.3 * 5)  # base and induced trips, from the start day
+    assert discount.trucks == pytest.approx(4 * .3 * 5)  # induced trips only
+
+
+def test_relocation_incentive_on_served_relocation_only():
+    n = network([("Dallas", "pickup", 3, 0), ("Austin", "pickup", 0, 3)])
+    deal = options_for(n, Settings(buffer=0))["relocation"]
+    assert deal.feasible
+    assert deal.trucks == 3 and deal.cost == pytest.approx(3 * 40)  # Dallas runs out after three riders
+
+
+def test_net_value_includes_third_party_days():
+    n = three([("Dallas", "pickup", 10, 0), ("Austin", "pickup", 0, 1), ("Waco", "pickup", 0, 5)],
+              [Lane(origin="Austin", dest="Waco", vehicle_class="pickup", trips_per_day=2)])
+    drive = options_for(n)["drive"]
+    assert drive.other_days > 0
+    assert drive.net_value == pytest.approx((drive.receiver_days + drive.donor_days + drive.other_days) * 45 - drive.cost)
+
+
+def test_donor_safe_never_below_buffer():
+    n = network([("Dallas", "pickup", 5, 3), ("Austin", "pickup", 0, 3)])
+    drive = options_for(n)["drive"]
+    assert drive.trucks == 1  # spare = 5 - 3 - buffer 1
+
+
+def test_donor_safe_already_short_not_worse():
+    n = network([("Dallas", "pickup", 2, 3), ("Austin", "pickup", 0, 3)],
+                [Lane(origin="Dallas", dest="Austin", vehicle_class="pickup", trips_per_day=1),
+                 Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=1)])
+    found = options_for(n)
+    for method in ("drive", "discount", "relocation"):
+        assert not found[method].feasible
+
+
+def test_move_arriving_at_horizon_is_infeasible():
+    n = network([("Dallas", "pickup", 10, 0), ("Austin", "pickup", 0, 3)])
+    found = options_for(n, Settings(horizon=2, haul_days=2))
+    assert found["haul"].note == "arrives after the planning window"
+    assert found["drive"].feasible
+
+
+def test_response_zero_and_one():
+    n = network([("Austin", "pickup", 0, 3), ("Dallas", "pickup", 30, 0)],
+                [Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=4),
+                 Lane(origin="Dallas", dest="Austin", vehicle_class="pickup", trips_per_day=4)])
+    assert not options_for(n, Settings(response=0))["discount"].feasible
+    full = options_for(n, Settings(response=1, price_range=0))["discount"]
+    assert full.feasible and full.low == full.high == full.net_value
+
+
+def test_buffer_zero_allows_all_spare():
+    n = network([("Dallas", "pickup", 4, 0), ("Austin", "pickup", 0, 9)])
+    assert options_for(n, Settings(buffer=0, drive_per_mile=.1))["drive"].trucks == 4

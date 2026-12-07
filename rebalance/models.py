@@ -85,9 +85,22 @@ class Settings(BaseModel):
         return self
 
 
-class Money(BaseModel):
-    gain: float
-    cost: float
+class Adjustment(BaseModel):
+    """A dated change to the simulation: move trucks, scale a lane's demand, or add relocation riders."""
+    kind: Literal["move", "scale", "extra"]
+    origin: str
+    dest: str
+    amount: float
+    from_day: int = 0
+    arrive_day: int = 0
+
+
+class SimResult(BaseModel):
+    """One class simulated day by day: morning stock, served trips by lane and tier, served and lost days."""
+    stock: dict[str, list[float]]
+    trips: dict[str, dict[str, list[float]]]
+    served: dict[str, float]
+    lost: dict[str, float]
 
 
 class Option(BaseModel):
@@ -101,6 +114,7 @@ class Option(BaseModel):
     gain: float = 0
     receiver_days: float = 0
     donor_days: float = 0
+    other_days: float = 0
     net_value: float = 0
     low: float = 0
     high: float = 0

@@ -29,10 +29,27 @@ def test_demo_shows_every_option():
     plan = plan_greedy(make_network(), Settings())
     winners = {min(options, key=rank).method for options in plan.gap_options.values()}
     assert {"drive", "haul", "nothing"} <= winners
-    assert winners & {"discount", "dropoff_fee"}
+    assert winners & {"discount", "dropoff_fee", "relocation"}
     assert not any(action.donor == "Waco" and action.receiver == "Austin" for action in plan.actions)
-    assert "relocation" in {action.method for action in plan.actions}
+    assert {"discount", "dropoff_fee"} & {action.method for action in plan.actions}
     assert not any(action.receiver == "El Paso" for action in plan.actions)
+
+
+def test_demo_has_no_phantom_austin_fee():
+    """Alone, a fee can't keep trucks Austin doesn't have; in the plan it only follows a move into Austin."""
+    plan = plan_greedy(make_network(), Settings())
+    fee = next(o for o in plan.gap_options["Austin|moving_truck"] if o.method == "dropoff_fee" and o.donor == "Dallas")
+    assert not fee.feasible and fee.note == "no effect on Austin: no trucks to keep"
+    fees = [i for i, a in enumerate(plan.actions) if a.method == "dropoff_fee" and a.receiver == "Austin"]
+    for i in fees:
+        assert any(a.receiver == "Austin" and a.method != "dropoff_fee" for a in plan.actions[:i])
+        assert plan.actions[i].receiver_days > 0
+
+
+def test_demo_plan_is_not_empty():
+    plan = plan_greedy(make_network(), Settings())
+    assert plan.actions and plan.total_net_value > 0
+    assert plan.lost_days_after < plan.lost_days_before
 
 
 def test_demo_has_steady_drains():
@@ -41,10 +58,9 @@ def test_demo_has_steady_drains():
         assert gap_kind(lanes, branch, cls) == "steady drain"
 
 
-def test_print_plan_shows_charged_route():
+def test_print_plan_shows_third_party_days():
     import subprocess, sys
     from pathlib import Path
     script = Path(__file__).parents[1] / "scripts" / "print_plan.py"
     out = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True).stdout
-    fee_line = next(line for line in out.splitlines() if line.startswith("dropoff_fee") and "Austin" in line)
-    assert fee_line.split()[1:4] == ["Austin", "->", "Dallas"]
+    assert all("other days" in line for line in out.splitlines()[:-2] if line.strip())
