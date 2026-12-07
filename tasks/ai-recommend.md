@@ -414,5 +414,5 @@ All closed except Step 0, which asks the user about uncommitted work before any 
 - [x] Phase B (steps 8–9): ledger, number-free flags, flags + sign-off columns. `Ledger` drops the drafted `flags` field (flags come from `realism_flags`, which needs the network).
 - [x] Phase A (steps 2–7). Demo: lost days 228.5 → 101.1, net $5,345. Austin → Dallas fee is infeasible alone ("no trucks to keep"); greedy takes it only after the Dallas → Austin discount brings trucks in, so `test_demo_has_no_phantom_austin_fee` checks that order instead of total absence.
 - [x] Steps 10–12, 14: `explain.py` is `money()` only; `rebalance/agent.py` (manual Sonnet 5.5 loop, 3 read-only tools, D2/D11/D12/D14 checks, `on_step`); `scripts/eval_recommend.py`. Live smoke 2026-12-07: 5/5. Over budget: `agent.py` 260/200 LOC, `tests/test_agent.py` 230/200.
-- [ ] Step 13 moved to motorq-f5 per the user (UI via `tasks/ui-recommend.md`). Here, `app.py` only lost the Explain radio/button.
+- [x] Step 13: built by motorq-f5 per the user (UI via `tasks/ui-recommend.md`), commit 5b36eb9. C2 6/6, full suite 136 green in 28 s.
 - [x] Step 15: notes.md rewritten. docs/plan.md, docs/ui-plan.md and scripts/check_llm.py are now historical (out of scope).
