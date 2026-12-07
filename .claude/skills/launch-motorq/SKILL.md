@@ -10,7 +10,6 @@ Starts `app.py` with the project's venv, waits until it answers, and gives the u
 ## Steps
 
 1. **Pre-checks** (run from the repo root, `/Users/rachit/Documents/Motorq`):
-   - `test -f app.py` fails → tell the user the screen isn't built yet (see `docs/ui-plan.md`). Stop here.
    - `.venv/bin/python -m pytest -q` fails → report the failing tests, then ask whether to launch anyway.
    - Port 8501 busy (`lsof -ti tcp:8501`) → if it's already this app, just give the URL; otherwise use port 8502.
 
@@ -28,8 +27,13 @@ Starts `app.py` with the project's venv, waits until it answers, and gives the u
 
 4. **Tell the user:**
    - The URL: `http://localhost:8501`
-   - What to try: hover a map dot or arc to see its numbers; click a table row or map item to get the AI summary; switch the audience.
-   - **AI summaries:** if `ANTHROPIC_API_KEY` isn't set, summaries show a "Template" badge. That's expected, and the app still works.
+   - What to try:
+     - Hover a map dot or arc to see its numbers.
+     - Click a shortage in section 1 to see its options in section 2.
+     - Click an option to see its math in section 3.
+     - In section 4, type this week's context (e.g. "Dallas has a convention Fri–Sun") and press **Ask AI**. The engine pick and the AI pick appear side by side, with a badge (AI agrees / Differs from engine / Escalate) and the who-gains-who-loses ledger.
+     - Change assumptions in the sidebar. The plan recomputes.
+   - **Ask AI:** if `ANTHROPIC_API_KEY` isn't set, the card shows "AI unavailable · showing engine pick" with the reason "no API key". That's expected, and the rest of the app works.
 
 ## To stop
 ```bash
