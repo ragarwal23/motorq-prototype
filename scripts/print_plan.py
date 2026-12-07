@@ -1,4 +1,4 @@
-"""Print today's recommended actions (the 11:40 gate). Run: .venv/bin/python scripts/print_plan.py"""
+"""Print today's recommended actions. Run: .venv/bin/python scripts/print_plan.py"""
 import sys
 from pathlib import Path
 

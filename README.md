@@ -115,7 +115,6 @@ rebalance/
   explain.py               Money formatting shared by the UI
 scripts/                   print_plan.py, eval_recommend.py, check_llm.py
 tests/                     pytest: one file per module, plus an app smoke test (Streamlit AppTest)
-docs/, tasks/              Planning notes and implementation plans
 ```
 
 **Data flow:** `make_network()` and `Settings` go into `plan_greedy()`, which produces a `Plan` (actions plus every scored option for each shortage). From the plan come `shortages()`, `branch_impact()` and `stakeholder_ledger()`, which the UI draws. When the user presses **Ask AI**, `agent.recommend()` reads the same plan and returns one option id.

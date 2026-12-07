@@ -288,7 +288,7 @@ def test_shortages_zero_margin_and_none():
     assert shortages(calm, Settings(), plan_greedy(calm, Settings())) == []
 
 
-# --- Phase A: one-way-first simulator (D3/D4) ----------------------------------------------
+# --- One-way-first simulator -----------------------------------------------------------------
 
 from rebalance.economics import simulate_class
 from rebalance.models import Adjustment
@@ -496,7 +496,7 @@ def test_buffer_zero_allows_all_spare():
     assert options_for(n, Settings(buffer=0, drive_per_mile=.1))["drive"].trucks == 4
 
 
-# --- Phase B: stakeholder ledger + realism flags ----------------------------------------------
+# --- Stakeholder ledger + realism flags ------------------------------------------------------
 
 def test_ledger_sums_to_hq_net():
     from rebalance.data import make_network

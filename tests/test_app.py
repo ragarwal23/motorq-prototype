@@ -81,7 +81,7 @@ def test_decision_table_has_flags_and_signoffs():
     assert any("revenue mgmt" in x for x in decisions["who signs off"])
 
 
-# --- 4 · Recommendation (tasks/ui-recommend.md U2–U4) -------------------------------------------
+# --- 4 · Recommendation card ---------------------------------------------------------------
 
 import rebalance.agent as agent
 from rebalance.models import Recommendation

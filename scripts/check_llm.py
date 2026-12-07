@@ -1,9 +1,16 @@
+"""Confirm the API key in .env works with the agent's model. Run: .venv/bin/python scripts/check_llm.py"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from dotenv import load_dotenv
 import anthropic
 
+from rebalance.agent import MODEL
+
 load_dotenv()                      # reads ANTHROPIC_API_KEY from .env
 client = anthropic.Anthropic()     # picks the key up automatically
-MODEL = "claude-haiku-5-5"         # small, fast, cheap: right for short explanations
 
 resp = client.messages.create(
     model=MODEL,
