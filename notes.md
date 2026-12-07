@@ -1,6 +1,6 @@
 # Truck rebalancing: one-page note
 
-**Prototype:** TODO video link · **Code:** TODO repo link (setup in [README.md](README.md))
+**Prototype:** [narrated walkthrough video](docs/motorq-walkthrough-narrated.mp4) · **Code:** [github.com/ragarwal23/motorq-prototype](https://github.com/ragarwal23/motorq-prototype) (setup in [README.md](README.md))
 
 ## 1. The real problem, and my assumptions
 One-way rentals drain trucks from some branches and pile them up at others. The visible question is "which trucks do we move?", but three things keep it unsolved:
