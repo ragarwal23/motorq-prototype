@@ -23,7 +23,7 @@ def _number(value: float) -> str:
 
 
 def _method(method: str) -> str:
-    return {"dropoff_fee": "drop-off fee"}.get(method, method)
+    return {"dropoff_fee": "drop-off fee", "relocation": "relocation deal"}.get(method, method)
 
 
 def build_facts(kind: str, item: Option | BranchImpact | None, plan: Plan,

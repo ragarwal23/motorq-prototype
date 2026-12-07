@@ -9,7 +9,7 @@ from typing import Literal
 
 from rebalance.models import BranchImpact, Lane, Money, Network, Option, Plan, Settings, VehicleClass
 
-PRICE_METHODS = {"discount", "dropoff_fee"}
+CUSTOMER_METHODS = {"discount", "dropoff_fee", "relocation"}
 MAX_ROUNDS = 100
 
 
@@ -213,8 +213,28 @@ def evaluate_options(network: Network, settings: Settings, paths: dict[str, list
         values = [x.net_value for x in (price(method, low_r), expected, price(method, high_r)) if x.feasible]
         return expected.model_copy(update={"low": min(values), "high": max(values)})
 
+    def relocation(takers: float) -> Option:
+        """Targeted cheap one-way deal: new customers drive trucks donor -> receiver; incentive paid per truck moved."""
+        if not active:
+            return blank("relocation", "too late to act this week")
+        if miles > settings.relocation_max_miles:
+            return blank("relocation", "too far for a relocation deal")
+        if not takers:
+            return blank("relocation", "no relocation takers")
+        return score("relocation", takers * active, settings.relocation_incentive * takers * active,
+                     ramp_change(-takers, delay, horizon), ramp_change(takers, delay + 1, horizon))
+
+    def relocation_with_range() -> Option:
+        expected = relocation(settings.relocation_takers)
+        if not expected.feasible:
+            return expected
+        spread = [settings.relocation_takers * (1 - settings.price_range), settings.relocation_takers * (1 + settings.price_range)]
+        values = [x.net_value for x in [expected] + [relocation(t) for t in spread] if x.feasible]
+        return expected.model_copy(update={"low": min(values), "high": max(values)})
+
     return [move("drive", settings.drive_days), move("haul", settings.haul_days),
-            price_with_range("discount"), price_with_range("dropoff_fee"), blank("nothing", "no action", feasible=True)]
+            price_with_range("discount"), price_with_range("dropoff_fee"), relocation_with_range(),
+            blank("nothing", "no action", feasible=True)]
 
 
 def plan_greedy(network: Network, settings: Settings) -> Plan:
@@ -245,7 +265,7 @@ def plan_greedy(network: Network, settings: Settings) -> Plan:
         donor_key, receiver_key = _key(choice.donor, choice.vehicle_class), _key(choice.receiver, choice.vehicle_class)
         paths[donor_key] = add_change(paths[donor_key], choice.donor_change)
         paths[receiver_key] = add_change(paths[receiver_key], choice.receiver_change)
-        if choice.method in PRICE_METHODS:
+        if choice.method in CUSTOMER_METHODS:
             used_levers.add((choice.method, choice.donor, choice.receiver, choice.vehicle_class))
         actions.append(choice)
 

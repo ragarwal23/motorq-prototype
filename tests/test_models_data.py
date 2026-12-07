@@ -2,7 +2,7 @@ from pydantic import ValidationError
 import pytest
 
 from rebalance.data import make_network
-from rebalance.economics import plan_greedy
+from rebalance.economics import plan_greedy, rank
 from rebalance.models import Branch, BranchStock, Network, Settings
 
 
@@ -27,8 +27,7 @@ def test_settings_reject_invalid_economic_inputs():
 
 def test_demo_shows_every_option():
     plan = plan_greedy(make_network(), Settings())
-    winners = {max(options, key=lambda x: (x.net_value, -x.cost, x.method)).method
-               for options in plan.gap_options.values()}
+    winners = {min(options, key=rank).method for options in plan.gap_options.values()}
     assert {"drive", "haul", "nothing"} <= winners
     assert winners & {"discount", "dropoff_fee"}
     assert not any(action.donor == "Waco" and action.receiver == "Austin" for action in plan.actions)

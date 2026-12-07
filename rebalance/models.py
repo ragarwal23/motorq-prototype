@@ -70,6 +70,9 @@ class Settings(BaseModel):
     dropoff_fee: float = Field(default=50, ge=0)
     price_delay: int = Field(default=2, ge=0)
     price_range: float = Field(default=.50, ge=0, le=1)
+    relocation_takers: float = Field(default=1, ge=0)
+    relocation_incentive: float = Field(default=40, ge=0)
+    relocation_max_miles: float = Field(default=300, ge=0)
 
     @model_validator(mode="after")
     def complete_settings(self) -> "Settings":
@@ -88,7 +91,7 @@ class Money(BaseModel):
 
 
 class Option(BaseModel):
-    method: Literal["drive", "haul", "discount", "dropoff_fee", "nothing"]
+    method: Literal["drive", "haul", "discount", "dropoff_fee", "relocation", "nothing"]
     donor: str
     receiver: str
     vehicle_class: VehicleClass

@@ -143,3 +143,47 @@ def test_gap_kind_negative_zero_positive_flow():
     assert gap_kind(lanes, "Austin", "pickup") == "steady drain"
     assert gap_kind(lanes, "Dallas", "pickup") == "one-off"
     assert gap_kind([], "Austin", "pickup") == "one-off"
+    assert lever_category("relocation") == "customer"
+
+
+def relocation(n, settings, donor_hand=10):
+    paths = {"Dallas|pickup": [donor_hand] * 7, "Austin|pickup": [0] * 7}
+    return next(x for x in evaluate_options(n, settings, paths, "Dallas", "Austin", "pickup") if x.method == "relocation")
+
+
+def test_relocation_cost_only_on_moved_trucks():
+    lanes = [Lane(origin="Dallas", dest="Austin", vehicle_class="pickup", trips_per_day=5)]
+    n = network([("Dallas", "pickup", 10, 0), ("Austin", "pickup", 0, 3)], lanes)
+    settings = Settings(relocation_takers=1, relocation_incentive=40)
+    deal = relocation(n, settings)
+    assert deal.feasible and deal.trucks == 5 and deal.gain == 0
+    assert deal.cost == pytest.approx(40 * 1 * 5)  # 5 active days, 1 taker a day, paid only on moved trucks
+    assert deal.receiver_change == [0, 0, 0, 1, 2, 3, 4]
+    discount = next(x for x in evaluate_options(n, settings, {"Dallas|pickup": [10] * 7, "Austin|pickup": [0] * 7},
+                                                "Dallas", "Austin", "pickup") if x.method == "discount")
+    assert deal.cost < discount.cost  # the discount also pays riders who would travel anyway
+    assert deal.low <= deal.net_value <= deal.high and deal.low < deal.high
+
+
+def test_relocation_infeasible_cases():
+    n = network([("Dallas", "pickup", 10, 0), ("Austin", "pickup", 0, 3)])
+    assert relocation(n, Settings(relocation_takers=0)).note == "no relocation takers"
+    assert relocation(n, Settings(price_delay=7)).note == "too late to act this week"
+    assert relocation(n, Settings(relocation_max_miles=100)).note == "too far for a relocation deal"
+    short = network([("Dallas", "pickup", 3, 2), ("Austin", "pickup", 0, 3)])
+    assert relocation(short, Settings(), donor_hand=3).note == "would leave Dallas short"
+    for settings in (Settings(relocation_takers=0), Settings(price_delay=7), Settings(relocation_max_miles=100)):
+        assert not relocation(n, settings).feasible
+
+
+def test_relocation_zero_incentive_is_free_and_positive():
+    n = network([("Dallas", "pickup", 10, 0), ("Austin", "pickup", 0, 3)])
+    deal = relocation(n, Settings(relocation_incentive=0))
+    assert deal.cost == 0 and deal.net_value > 0
+
+
+def test_relocation_used_once_per_route():
+    n = network([("Dallas", "pickup", 10, 0), ("Austin", "pickup", 0, 3)])
+    plan = plan_greedy(n, Settings())
+    deals = [a for a in plan.actions if a.method == "relocation"]
+    assert len(deals) == 1

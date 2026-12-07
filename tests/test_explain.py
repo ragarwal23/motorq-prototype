@@ -61,3 +61,12 @@ def test_fee_facts_use_charged_route():
     fee = plan.actions[0].model_copy(update={"method": "dropoff_fee", "donor": "Dallas", "receiver": "Austin"})
     assert build_facts("action", fee, plan, Settings())["route"] == "Austin to Dallas"
     assert build_facts("action", fee, plan, Settings())["lever"] == "customer"
+
+
+def test_relocation_template_is_grounded():
+    plan = plan_greedy(make_network(), Settings())
+    deal = plan.actions[0].model_copy(update={"method": "relocation", "trucks": 5, "cost": 200})
+    f = build_facts("action", deal, plan, Settings())
+    assert f["method"] == "relocation deal"
+    for audience in ("hq", "branch", "revenue"):
+        assert numbers_grounded(template_summary(audience, f), f)
