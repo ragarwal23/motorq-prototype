@@ -6,7 +6,7 @@ import streamlit as st
 
 from rebalance.agent import option_id  # one id format for the agent and the screen
 from rebalance.economics import stakeholder_ledger, trip_route
-from rebalance.explain import money
+from rebalance.explain import money, money_range
 from rebalance.models import Ledger, Option, Recommendation, Settings
 
 METHOD = {"drive": "Driver transfer", "haul": "Carrier transfer", "discount": "One-way rental discount",
@@ -88,8 +88,8 @@ def _pick_card(title: str, option: Option) -> None:
     st.caption(title)
     st.markdown(f"**{headline(option)}**")
     st.metric("Net value if done alone", signed(option.net_value))
-    if option.low != option.high:
-        st.caption(f"Range if customers respond differently: {money(option.low)} – {money(option.high)}")
+    if money(option.low) != money(option.high):
+        st.caption(f"Range if customers respond differently: {money_range(option.low, option.high)}")
 
 
 def render_recommendation(engine: Option, ai: Option | None, rec: Recommendation | None, settings: Settings) -> None:

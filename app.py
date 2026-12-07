@@ -13,7 +13,7 @@ from rebalance import agent
 from rebalance.data import make_network
 from rebalance.economics import (best_per_method, branch_impact, lever_category, plan_greedy, rank, realism_flags,
                                  shortages, stakeholder_ledger, trip_route, value_breakdown)
-from rebalance.explain import money
+from rebalance.explain import money, money_range
 from rebalance.models import CLASSES, Settings
 from rebalance.ui_card import action_label, label, option_id, render_recommendation, signed, step_label
 
@@ -48,7 +48,7 @@ def option_rows(options, recommended=None, ai_id=None):
     return [{"recommended": "★" if x == recommended else "", "AI": "🤖" if option_id(x) == ai_id else "",
              "method": action_label(x), "lever": lever_label(x.method),
              "route": " → ".join(trip_route(x)) if x.method != "nothing" else "—", "trucks": f"{x.trucks:.1f}",
-             "net value": signed(x.net_value), "cost": money(x.cost), "range": f"{money(x.low)} – {money(x.high)}",
+             "net value": signed(x.net_value), "cost": money(x.cost), "range": money_range(x.low, x.high),
              "feasible": x.feasible, "reason": x.note,
              "flags": "; ".join(realism_flags(x, settings, net)) if x.feasible else "",
              "who signs off": ", ".join(SIGNOFF[s] for s in stakeholder_ledger(x, settings).signoffs) if x.feasible else ""}
@@ -196,8 +196,8 @@ if gaps:
             lines.append(f"+ other gain            {money(br.other_gain):>10}   (fee revenue)")
         lines += [f"− cost                  {money(br.cost):>10}",
                   f"= net value             {signed(br.net_value):>10}   " + ("✅ Worth doing" if br.worth_doing else "❌ Not worth it")]
-        if choice.low != choice.high:
-            lines.append(f"  range if customer response varies: {money(choice.low)} – {money(choice.high)}")
+        if money(choice.low) != money(choice.high):
+            lines.append(f"  range if customer response varies: {money_range(choice.low, choice.high)}")
         st.code("\n".join(lines), language=None)
 
     st.subheader("4 · Recommendation")
