@@ -39,6 +39,7 @@ def make_network(seed: int = 7) -> Network:
             if (name, cls) == ("San Antonio", "pickup"): hand, demand = 35, 7
             if (name, cls) == ("Houston", "pickup"): hand, demand = 1, 11
             if (name, cls) == ("El Paso", "box_truck"): hand, demand = 1, 5
+            if (name, cls) == ("Waco", "moving_truck"): hand, demand = 7, 6
             stock.append(BranchStock(branch=name, vehicle_class=cls, on_hand=hand,
                 demand_per_day=round(demand * rng.uniform(.9, 1.1), 2)))
     lanes = [

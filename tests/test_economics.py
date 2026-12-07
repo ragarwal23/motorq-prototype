@@ -65,6 +65,15 @@ def test_infeasible_price_donor_and_late_price():
     assert not {x.method for x in late if x.feasible} & {"discount", "dropoff_fee"}
 
 
+def test_price_options_require_traffic_on_the_correct_route():
+    n = network([("Dallas", "pickup", 10, 0), ("Austin", "pickup", 0, 3)])
+    paths = {"Dallas|pickup": [10] * 7, "Austin|pickup": [0] * 7}
+    choices = {x.method: x for x in evaluate_options(n, Settings(), paths, "Dallas", "Austin", "pickup")}
+    for method in ("discount", "dropoff_fee"):
+        assert not choices[method].feasible
+        assert choices[method].note == "no traffic on the route"
+
+
 def test_plan_applies_stored_changes_and_credit():
     n = network([("Dallas", "moving_truck", 4, 0), ("Austin", "moving_truck", 0, 3)])
     plan = plan_greedy(n, Settings())
@@ -79,3 +88,35 @@ def test_plan_applies_stored_changes_and_credit():
 def test_no_shortages_has_empty_plan():
     n = network([("Dallas", "pickup", 10, 0), ("Austin", "pickup", 10, 0)])
     assert not plan_greedy(n, Settings()).actions
+
+
+def test_zero_margin_produces_no_actions():
+    n = network([("Dallas", "pickup", 10, 0), ("Austin", "pickup", 0, 3)])
+    settings = Settings(margin={"pickup": 0, "moving_truck": 0, "box_truck": 0})
+    assert not plan_greedy(n, settings).actions
+
+
+def test_greedy_tie_uses_alphabetical_method_order():
+    n = network([("Dallas", "pickup", 3, 0), ("Austin", "pickup", 0, 1)])
+    settings = Settings(drive_per_mile=.5, haul_days=1, haul_per_mile=.5,
+                        haul_capacity={"pickup": 1, "moving_truck": 1, "box_truck": 1})
+    assert plan_greedy(n, settings).actions[0].method == "drive"
+
+
+def test_greedy_tie_prefers_lower_cost_before_method_name():
+    n = network([("Dallas", "pickup", 3, 0), ("Austin", "pickup", 0, 1)])
+    settings = Settings(drive_per_mile=.75, haul_per_mile=.525,
+                        haul_capacity={"pickup": 1, "moving_truck": 1, "box_truck": 1})
+    assert plan_greedy(n, settings).actions[0].method == "haul"
+
+
+def test_each_selected_action_keeps_its_donor_above_buffer():
+    from data import make_network
+    n, settings = make_network(), Settings()
+    plan, paths = plan_greedy(n, settings), plan_greedy(n, settings).paths_before
+    demand = {f"{row.branch}|{row.vehicle_class}": row.demand_per_day for row in n.stock}
+    for action in plan.actions:
+        donor_key, receiver_key = f"{action.donor}|{action.vehicle_class}", f"{action.receiver}|{action.vehicle_class}"
+        paths[donor_key] = add_change(paths[donor_key], action.donor_change)
+        paths[receiver_key] = add_change(paths[receiver_key], action.receiver_change)
+        assert min(paths[donor_key]) >= demand[donor_key] + settings.buffer

@@ -31,3 +31,4 @@ def test_demo_shows_every_option():
                for options in plan.gap_options.values()}
     assert {"drive", "haul", "nothing"} <= winners
     assert winners & {"discount", "dropoff_fee"}
+    assert not any(action.donor == "Waco" and action.receiver == "Austin" for action in plan.actions)
