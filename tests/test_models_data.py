@@ -39,3 +39,12 @@ def test_demo_has_steady_drains():
     lanes = make_network().lanes
     for branch, cls in (("Austin", "moving_truck"), ("Fort Worth", "moving_truck"), ("Houston", "pickup")):
         assert gap_kind(lanes, branch, cls) == "steady drain"
+
+
+def test_print_plan_shows_charged_route():
+    import subprocess, sys
+    from pathlib import Path
+    script = Path(__file__).parents[1] / "scripts" / "print_plan.py"
+    out = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True).stdout
+    fee_line = next(line for line in out.splitlines() if line.startswith("dropoff_fee") and "Austin" in line)
+    assert fee_line.split()[1:4] == ["Austin", "->", "Dallas"]
