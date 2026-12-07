@@ -99,7 +99,7 @@ def summarize(audience: Audience, facts: dict[str, str], client=None) -> tuple[s
             load_dotenv()
             if not os.getenv("ANTHROPIC_API_KEY"):
                 return fallback, "template"
-            client = anthropic.Anthropic()
+            client = anthropic.Anthropic(timeout=10.0, max_retries=0)
         lens = {"hq": "network value versus doing nothing", "branch": "branch operations and credit",
                 "revenue": "how pricing compares"}[audience]
         response = client.messages.create(model="claude-haiku-5-5", max_tokens=250,

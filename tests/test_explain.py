@@ -70,3 +70,16 @@ def test_relocation_template_is_grounded():
     assert f["method"] == "relocation deal"
     for audience in ("hq", "branch", "revenue"):
         assert numbers_grounded(template_summary(audience, f), f)
+
+
+def test_default_client_has_short_timeout_and_no_retries(monkeypatch):
+    import anthropic
+    seen = {}
+
+    def fake(**kwargs):
+        seen.update(kwargs)
+        raise TimeoutError("slow")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(anthropic, "Anthropic", fake)
+    assert summarize("hq", facts())[1] == "template"
+    assert seen == {"timeout": 10.0, "max_retries": 0}
