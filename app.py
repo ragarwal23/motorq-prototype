@@ -14,7 +14,7 @@ from rebalance.economics import branch_impact, rank, plan_greedy
 from rebalance.explain import build_facts, money, summarize
 from rebalance.models import CLASSES, Settings
 
-st.set_page_config(page_title="Fleet rebalance", layout="wide")
+st.set_page_config(page_title="Motorq · Fleet rebalance", layout="wide")
 
 
 @st.cache_data
@@ -102,14 +102,14 @@ with left:
         short = any(plan.paths_before[f"{branch.name}|{cls}"][day] < next(s.demand_per_day for s in net.stock if s.branch == branch.name and s.vehicle_class == cls)
                     for cls in CLASSES for day in range(settings.horizon))
         branch_rows.append({"name": branch.name, "lat": branch.lat, "lon": branch.lon,
-                            "color": [220, 70, 70] if short else [55, 115, 190]})
+                            "color": [245, 153, 88] if short else [144, 113, 93]})
     arcs = [{"action_index": i, "source_lon": next(b.lon for b in net.branches if b.name == x.donor), "source_lat": next(b.lat for b in net.branches if b.name == x.donor),
              "target_lon": next(b.lon for b in net.branches if b.name == x.receiver), "target_lat": next(b.lat for b in net.branches if b.name == x.receiver),
              "route": f"{x.donor} → {x.receiver}", "method": x.method.replace("_", " "), "trucks": x.trucks,
              "net": money(x.net_value), "range": f"{money(x.low)} – {money(x.high)}"} for i, x in enumerate(plan.actions)]
-    deck = pdk.Deck(initial_view_state=pdk.ViewState(latitude=31.1, longitude=-98.1, zoom=5.2), tooltip={"text": "{name}{route}\n{method}\n{trucks} trucks\n{net}\n{range}"}, layers=[
+    deck = pdk.Deck(map_style="light", initial_view_state=pdk.ViewState(latitude=31.1, longitude=-98.1, zoom=5.2), tooltip={"text": "{name}{route}\n{method}\n{trucks} trucks\n{net}\n{range}"}, layers=[
         pdk.Layer("ScatterplotLayer", branch_rows, id="branches", get_position="[lon, lat]", get_color="color", get_radius=18000, pickable=True),
-        pdk.Layer("ArcLayer", arcs, id="actions", get_source_position="[source_lon, source_lat]", get_target_position="[target_lon, target_lat]", get_width=4, get_source_color=[36, 132, 95], get_target_color=[36, 132, 95], pickable=True)])
+        pdk.Layer("ArcLayer", arcs, id="actions", get_source_position="[source_lon, source_lat]", get_target_position="[target_lon, target_lat]", get_width=4, get_source_color=[42, 33, 27], get_target_color=[42, 33, 27], pickable=True)])
     st.pydeck_chart(deck, key="map", on_select=pick_map, selection_mode="single-object")
 with right:
     audience = st.radio("Audience", ["hq", "branch", "revenue"], format_func=lambda x: {"hq": "HQ", "branch": "Branch manager", "revenue": "Revenue management"}[x])
@@ -150,4 +150,6 @@ with tabs[3]:
     cls = st.selectbox("Vehicle class", CLASSES, format_func=lambda x: x.replace("_", " "))
     demand = next(x.demand_per_day for x in net.stock if x.branch == branch and x.vehicle_class == cls)
     chart_data = pd.DataFrame({"day": list(range(settings.horizon)) * 3, "trucks": plan.paths_before[f"{branch}|{cls}"] + plan.paths_after[f"{branch}|{cls}"] + [demand] * settings.horizon, "series": ["before"] * settings.horizon + ["after"] * settings.horizon + ["demand"] * settings.horizon})
-    st.altair_chart(alt.Chart(chart_data).mark_line().encode(x="day:Q", y="trucks:Q", color="series:N", tooltip=["day", "trucks", "series"]), use_container_width=True)
+    st.altair_chart(alt.Chart(chart_data).mark_line().encode(x="day:Q", y="trucks:Q", tooltip=["day", "trucks", "series"],
+        color=alt.Color("series:N", scale=alt.Scale(domain=["before", "after", "demand"], range=["#1c1c1c", "#f59958", "#c1b2a2"])),
+        strokeDash=alt.condition(alt.datum.series == "demand", alt.value([6, 4]), alt.value([1, 0]))), use_container_width=True)

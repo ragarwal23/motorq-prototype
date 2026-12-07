@@ -1,0 +1,12 @@
+# Theme matched to motorq.com (cream / near-black / orange, Manrope)
+[theme]
+base = "light"
+primaryColor = "#f59958"
+backgroundColor = "#f3f0ec"
+secondaryBackgroundColor = "#d5ccc4"
+textColor = "#1c1c1c"
+font = "Manrope:https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap, sans-serif"
+baseRadius = "0.5rem"
+
+[theme.sidebar]
+backgroundColor = "#d5ccc4"
