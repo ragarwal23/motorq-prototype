@@ -165,6 +165,7 @@ Run `pytest`. The tests cover:
 - **Synthetic data.** Next step: plug in real Motorq telemetry for truck locations and a real demand forecast.
 - **No price-response model.** Customer response is a setting, shown as a range, until there is data to fit it.
 - **Greedy plan, not a global optimum.** It's easy for three teams to follow. Compare it with an LP or routing model later.
+- **Driver availability isn't modelled.** A 12-truck driver transfer needs 12 drivers on one day; fleet ops must confirm they have them.
 - **Missed rentals are lost.** Customers don't switch branches or truck types.
 - **Not built:** login, saving results, monitoring, settings per customer, live data.
 - **Donor credit is a proposal.** Changing how branches are scored is a decision for finance and HR.
