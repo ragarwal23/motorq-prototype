@@ -75,6 +75,10 @@ class Settings(BaseModel):
     def complete_settings(self) -> "Settings":
         if set(self.margin) != set(CLASSES) or set(self.haul_capacity) != set(CLASSES):
             raise ValueError("margin and haul_capacity need every vehicle class")
+        if any(value < 0 for value in self.margin.values()):
+            raise ValueError("margins must be non-negative")
+        if any(value <= 0 for value in self.haul_capacity.values()):
+            raise ValueError("haul capacities must be positive")
         return self
 
 

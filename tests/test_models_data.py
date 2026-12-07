@@ -18,6 +18,13 @@ def test_invalid_stock_and_network_rejected():
         Network(branches=[Branch(name="A", lat=0, lon=0)], miles={"A": {}}, stock=[], lanes=[])
 
 
+def test_settings_reject_invalid_economic_inputs():
+    with pytest.raises(ValidationError):
+        Settings(margin={"pickup": -1, "moving_truck": 75, "box_truck": 95})
+    with pytest.raises(ValidationError):
+        Settings(haul_capacity={"pickup": 0, "moving_truck": 2, "box_truck": 2})
+
+
 def test_demo_shows_every_option():
     plan = plan_greedy(make_network(), Settings())
     winners = {max(options, key=lambda x: (x.net_value, -x.cost, x.method)).method
