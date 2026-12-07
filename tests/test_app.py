@@ -18,11 +18,42 @@ def test_app_runs_without_api_key():
     assert len(at.metric) == 4
 
 
-def test_app_tags_gaps_and_shows_lever_column():
+def test_app_shows_shortage_list_first():
     at = AppTest.from_file(APP).run(timeout=30)
-    gaps = [x.value for x in at.subheader if "·" in x.value]
-    assert gaps and all(x.endswith(("· steady drain", "· one-off")) for x in gaps)
-    assert "lever" in at.dataframe[0].value.columns
+    shortages = at.dataframe[0].value
+    assert {"branch", "truck type", "kind", "lost days", "at stake", "recommended", "net"} <= set(shortages.columns)
+    assert len(shortages) == 4
+    assert set(shortages["kind"]) <= {"steady drain", "one-off"}
+
+
+def test_decisions_have_one_recommended():
+    at = AppTest.from_file(APP).run(timeout=30)
+    decisions = at.dataframe[1].value
+    assert "lever" in decisions.columns
+    assert list(decisions["recommended"]).count("★") == 1
+    assert decisions["recommended"].iloc[0] == "★"
+
+
+def test_math_panel_has_verdict():
+    at = AppTest.from_file(APP).run(timeout=30)
+    text = "\n".join(x.value for x in at.code)  # monospace so the sum lines up
+    assert "capacity value" in text
+    assert "Worth doing" in text or "Not worth it" in text
+
+
+def test_no_llm_call_without_explain_click(monkeypatch):
+    import rebalance.explain as explain
+    calls = []
+
+    def fake(audience, facts, client=None):
+        calls.append(audience)
+        return "Explained.", "template"
+    monkeypatch.setattr(explain, "summarize", fake)
+    at = AppTest.from_file(APP).run(timeout=30)
+    assert calls == []
+    next(x for x in at.button if x.label == "Explain").click().run(timeout=30)
+    assert calls == ["hq"]
+    assert any("Explained." in x.value for x in at.text)
 
 
 def test_app_shows_lever_and_relocation_inputs():
@@ -49,3 +80,8 @@ def test_zero_margin_shows_nothing_to_fix():
     at.number_input[11].set_value(0).run()
     at.slider[0].set_value(0.0).run()
     assert any("Nothing to fix today" in x.value for x in at.info)
+
+
+def test_decision_trucks_show_one_decimal():
+    at = AppTest.from_file(APP).run(timeout=30)
+    assert all(isinstance(x, str) and len(x.split(".")[-1]) == 1 for x in at.dataframe[1].value["trucks"])
