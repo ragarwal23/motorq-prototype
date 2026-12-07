@@ -1,19 +1,18 @@
 """Labels and the recommendation card: every figure comes from engine values, never from model text."""
 from __future__ import annotations
 
-from rebalance.economics import trip_route
-from rebalance.explain import money
-from rebalance.models import Ledger, Option
+import pandas as pd
+import streamlit as st
 
-METHOD = {
-    "drive": "Driver transfer",
-    "haul": "Carrier transfer",
-    "discount": "One-way rental discount",
-    "dropoff_fee": "Keep-trucks fee",
-    "relocation": "Customer relocation incentive",
-    "nothing": "No action",
-}
+from rebalance.agent import option_id  # one id format for the agent and the screen
+from rebalance.economics import stakeholder_ledger, trip_route
+from rebalance.explain import money
+from rebalance.models import Ledger, Option, Recommendation, Settings
+
+METHOD = {"drive": "Driver transfer", "haul": "Carrier transfer", "discount": "One-way rental discount",
+          "dropoff_fee": "Keep-trucks fee", "relocation": "Customer relocation incentive", "nothing": "No action"}
 TINY = 1e-9
+GAIN, LOSS = "color: #1a7f37", "color: #c62828"
 
 
 def label(method: str) -> str:
@@ -31,11 +30,6 @@ def action_label(option: Option) -> str:
 def signed(value: float) -> str:
     """Money with an explicit + for gains: +$75, -$16, $0."""
     return ("+" if value > 0 else "") + money(value)
-
-
-def option_id(option: Option) -> str:
-    """Stable id the agent picks from: method:donor>receiver."""
-    return f"{option.method}:{option.donor}>{option.receiver}"
 
 
 def headline(option: Option) -> str:
@@ -88,3 +82,46 @@ def badge(ai_id: str | None, source: str | None, engine_id: str) -> tuple[str, s
     if ai_id == engine_id:
         return "✓ AI agrees", "green"
     return "Differs from engine", "orange"
+
+
+def _pick_card(title: str, option: Option) -> None:
+    st.caption(title)
+    st.markdown(f"**{headline(option)}**")
+    st.metric("Net value if done alone", signed(option.net_value))
+    if option.low != option.high:
+        st.caption(f"Range if customers respond differently: {money(option.low)} – {money(option.high)}")
+
+
+def render_recommendation(engine: Option, ai: Option | None, rec: Recommendation | None, settings: Settings) -> None:
+    """Engine pick | AI pick, then the code-built ledger and the AI's checked evidence. Draws only."""
+    text, color = badge(rec.option_id if rec else None, rec.source if rec else None, option_id(engine))
+    left, right = st.columns(2)
+    with left.container(border=True):
+        _pick_card("Engine pick", engine)
+    with right.container(border=True):
+        if rec is None:
+            st.caption("AI pick")
+            st.markdown("Add this week's context and press **Ask AI** to check the engine's pick against it.")
+        else:
+            st.badge(text, color=color)
+            if ai is not None and ai != engine and rec.source == "ai":
+                _pick_card("AI pick", ai)
+            st.markdown(rec.why)
+            ok = rec.source == "ai"
+            st.caption(f"AI ✓ checked {len(rec.tool_calls)} data sources" if ok else f"Engine pick: {rec.fallback_reason}")
+    shown = ai if ai is not None and rec is not None and rec.source == "ai" else engine
+    st.caption(f"Who gains, who loses: {headline(shown)}")
+    rows = pd.DataFrame(ledger_rows(stakeholder_ledger(shown, settings), shown)).drop(columns="amount")
+    st.dataframe(rows.style.map(lambda v: GAIN if v[0] == "+" else LOSS if v[0] == "-" else "", subset=["value"]), hide_index=True, width="stretch")
+    if rec is not None and rec.source == "ai":
+        if rec.evidence_kind == "context":
+            st.info(f"Based on your note: “{rec.evidence}”")
+        elif rec.evidence_kind == "flag":
+            st.info(f"Based on flag: {rec.evidence}")
+        for conflict in rec.assumption_conflicts:
+            st.warning(f"Assumption conflict · {conflict}")
+        if rec.concerns:
+            st.markdown("\n".join(f"- {c}" for c in rec.concerns))
+    if rec is not None and rec.tool_calls:
+        with st.expander("Data the AI checked"):
+            st.markdown("\n".join(f"- `{c}`" for c in rec.tool_calls))

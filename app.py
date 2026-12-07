@@ -1,44 +1,29 @@
 """Shortage-first rebalancing screen: see the gaps, pick a decision, read its math."""
 from __future__ import annotations
 
+import time
+
 import altair as alt
 import pandas as pd
 import pydeck as pdk
 import streamlit as st
 from pydantic import ValidationError
 
+from rebalance import agent
 from rebalance.data import make_network
 from rebalance.economics import (best_per_method, branch_impact, lever_category, plan_greedy, rank, realism_flags,
                                  shortages, stakeholder_ledger, trip_route, value_breakdown)
 from rebalance.explain import money
 from rebalance.models import CLASSES, Settings
+from rebalance.ui_card import action_label, label, option_id, render_recommendation, signed, step_label
 
 st.set_page_config(page_title="Motorq · Fleet rebalance", layout="wide")
-HIGHLIGHT = "background-color: #e3f2e1"
-METHOD = {
-    "drive": "Driver transfer",
-    "haul": "Carrier transfer",
-    "discount": "One-way rental discount",
-    "dropoff_fee": "Keep-trucks fee",
-    "relocation": "Customer relocation incentive",
-    "nothing": "No action",
-}
+HIGHLIGHT, AI_TINT = "background-color: #e3f2e1", "background-color: #e3eefa"
 
 
 @st.cache_data
 def network(seed: int):
     return make_network(seed)
-
-
-def label(method: str) -> str:
-    return METHOD.get(method, method)
-
-
-def action_label(option) -> str:
-    """A user-facing name for an option; fees say where trucks are being retained."""
-    if option.method == "dropoff_fee":
-        return f"Keep trucks in {option.receiver} fee"
-    return label(option.method)
 
 
 def lever_label(method: str) -> str:
@@ -49,15 +34,12 @@ def cls_name(cls: str) -> str:
     return cls.replace("_", " ")
 
 
-def signed(value: float) -> str:
-    return ("+" if value > 0 else "") + money(value)
-
-
 SIGNOFF = {"donor_branch": "donor branch", "revenue_mgmt": "revenue mgmt", "fleet_ops": "fleet ops"}
 
 
-def option_rows(options, recommended=None):
-    return [{"recommended": "★" if x == recommended else "", "method": action_label(x), "lever": lever_label(x.method),
+def option_rows(options, recommended=None, ai_id=None):
+    return [{"recommended": "★" if x == recommended else "", "AI": "🤖" if option_id(x) == ai_id else "",
+             "method": action_label(x), "lever": lever_label(x.method),
              "route": " → ".join(trip_route(x)) if x.method != "nothing" else "—", "trucks": f"{x.trucks:.1f}",
              "net value": signed(x.net_value), "cost": money(x.cost), "range": f"{money(x.low)} – {money(x.high)}",
              "feasible": x.feasible, "reason": x.note,
@@ -67,7 +49,8 @@ def option_rows(options, recommended=None):
 
 
 def highlight(frame: pd.DataFrame):
-    return frame.style.apply(lambda row: [HIGHLIGHT if row["recommended"] == "★" else ""] * len(row), axis=1)
+    tint = lambda row: HIGHLIGHT if row["recommended"] == "★" else AI_TINT if row["AI"] == "🤖" else ""
+    return frame.style.apply(lambda row: [tint(row)] * len(row), axis=1)
 
 
 def picked(event, size: int, default: int = 0) -> int:
@@ -160,18 +143,34 @@ with right:
 if gaps:
     gap = gaps[picked(short_event, len(gaps))]
     key = f"{gap.branch}|{gap.vehicle_class}"
+    ss, by_id = st.session_state, agent.choices(agent.AgentContext(net, settings, plan, key))
+    for name in ("recs", "focus", "focus_rows"):
+        ss.setdefault(name, {})
+    note_key = f"note_{key}"
+    cache_key = (int(seed), key, ss.get(note_key, ""), settings.model_dump_json())
+    rec = ss.recs.get(cache_key)
+    ai = by_id.get(rec.option_id) if rec else None
+    if key in ss.focus and (rec is None or ss.focus[key] != rec.option_id):
+        del ss.focus[key]  # the note or settings changed: that AI pick no longer applies
     options = best_per_method(plan.gap_options[key])
+    options += [ai] if ai is not None and ai not in options else []
     st.subheader(f"2 · Decisions for {gap.branch} · {cls_name(gap.vehicle_class)} ({gap.kind})")
     st.caption("Best option of each kind, values if done alone. ★ = recommended (highest net value). "
                "Click one to see its math.")
-    decision_event = st.dataframe(highlight(pd.DataFrame(option_rows(options, gap.recommended))), hide_index=True,
+    decision_event = st.dataframe(highlight(pd.DataFrame(option_rows(options, gap.recommended, rec and rec.option_id))), hide_index=True,
                                   use_container_width=True, key=f"t_dec_{key}", on_select="rerun",
                                   selection_mode="single-row")
     with st.expander(f"All {len(plan.gap_options[key])} options"):
         everything = sorted(plan.gap_options[key], key=rank)
         st.dataframe(highlight(pd.DataFrame(option_rows(everything, gap.recommended))), hide_index=True,
                      use_container_width=True)
-    choice = options[picked(decision_event, len(options))]
+    rows_now = list(decision_event.selection.rows) if decision_event else []
+    if key in ss.focus:  # an AI pick shows in section 3 until the user clicks another row
+        if ss.focus_rows.get(key) is None:
+            ss.focus_rows[key] = rows_now
+        elif rows_now != ss.focus_rows[key]:
+            del ss.focus[key]
+    choice = by_id[ss.focus[key]] if key in ss.focus else options[picked(decision_event, len(options))]
 
     st.subheader(f"3 · The math: {action_label(choice)}" + (f" · {' → '.join(trip_route(choice))}" if choice.method != "nothing" else ""))
     if not choice.feasible:
@@ -194,11 +193,30 @@ if gaps:
             lines.append(f"  range if customer response varies: {money(choice.low)} – {money(choice.high)}")
         st.code("\n".join(lines), language=None)
 
+    st.subheader("4 · Recommendation")
+    with st.form(f"f_{key}", border=False):
+        st.text_area("This week's context (optional)", key=note_key, height=80,
+                     placeholder="e.g. Dallas has a convention Fri–Sun; RM froze fee changes this month")
+        go = st.form_submit_button("Ask AI", type="primary")
+    if go and rec is None:
+        with st.status("Asking the AI…", expanded=True) as box:
+            start = time.monotonic()
+            rec = agent.recommend(key, ss.get(note_key, ""), net, settings, plan,
+                                  on_step=lambda name, args: box.write(step_label(name, args, by_id)))
+            ok = rec.source == "ai"
+            box.update(label=f"AI checked {len(rec.tool_calls)} data sources · {time.monotonic() - start:.0f} s" if ok
+                       else f"AI unavailable: {rec.fallback_reason}", state="complete" if ok else "error", expanded=not ok)
+        if ok:
+            ss.recs[cache_key] = rec
+            if rec.option_id in by_id:
+                ss.focus[key], ss.focus_rows[key] = rec.option_id, None
+            st.rerun()
+    render_recommendation(gap.recommended, by_id.get(rec.option_id) if rec else None, rec, settings)
 
 st.divider()
 tabs = st.tabs(["Full plan", "Branch scorecard", "Truck counts"])
 with tabs[0]:
-    st.dataframe(pd.DataFrame(option_rows(plan.actions)).drop(columns="recommended", errors="ignore"),
+    st.dataframe(pd.DataFrame(option_rows(plan.actions)).drop(columns=["recommended", "AI"]),
                  hide_index=True, use_container_width=True)
 with tabs[1]:
     st.dataframe(pd.DataFrame([x.model_dump() for x in impacts]), hide_index=True, use_container_width=True)
