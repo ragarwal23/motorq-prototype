@@ -3,7 +3,7 @@ import pytest
 from rebalance.economics import (add_change, branch_impact, days_recovered, discount_money, drive_cost,
                        dropoff_fee_money, evaluate_options, haul_cost, lost_rental_days, net_flow,
                        plan_greedy, ramp_change, spare_trucks, step_change, stock_path, trip_route, lever_category, gap_kind,
-                       capacity_value, value_breakdown)
+                       best_per_method, capacity_value, value_breakdown)
 from rebalance.models import Branch, BranchStock, CLASSES, Lane, Network, Option, Settings
 
 
@@ -235,3 +235,17 @@ def test_capacity_value_zero_and_negative_rate():
     assert capacity_value(-2, 75) == -150
     with pytest.raises(ValueError):
         capacity_value(5, -1)
+
+
+def test_best_per_method_one_row_each_sorted_infeasible_last():
+    options = [austin(300), austin(200, donor="Houston"), austin(0, method="haul", feasible=False, net_value=0, note="x"),
+               austin(0, method="nothing", net_value=0, receiver_days=0)]
+    best = best_per_method(options)
+    assert [o.method for o in best] == ["drive", "nothing", "haul"]
+    assert best[0].donor == "Houston"
+
+
+def test_best_per_method_tie_uses_rank_and_empty():
+    tie = [austin(300, donor="Waco"), austin(300, donor="Houston")]
+    assert best_per_method(tie)[0].donor == "Houston"
+    assert best_per_method([]) == []

@@ -310,3 +310,11 @@ def value_breakdown(option: Option, profit_per_day: float) -> ValueBreakdown:
     return ValueBreakdown(days_recovered=days, profit_per_day=profit_per_day, capacity_value=capacity,
                           other_gain=option.gain, cost=option.cost, net_value=net,
                           worth_doing=option.feasible and net > 0)
+
+
+def best_per_method(options: list[Option]) -> list[Option]:
+    """The best option of each method (by rank), best first; infeasible ones sort last."""
+    best: dict[str, Option] = {}
+    for option in sorted(options, key=rank):
+        best.setdefault(option.method, option)
+    return sorted(best.values(), key=rank)
