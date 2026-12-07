@@ -1,0 +1,28 @@
+from pathlib import Path
+
+from streamlit.testing.v1 import AppTest
+
+APP = Path(__file__).parents[1] / "app.py"
+
+
+def test_app_runs_without_api_key(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    at = AppTest.from_file(APP).run(timeout=30)
+    assert not at.exception
+    assert len(at.metric) == 4
+
+
+def test_invalid_settings_show_friendly_error():
+    at = AppTest.from_file(APP).run(timeout=30)
+    at.number_input[2].set_value(-1).run()
+    assert at.error
+    assert not at.exception
+
+
+def test_zero_margin_shows_nothing_to_fix():
+    at = AppTest.from_file(APP).run(timeout=30)
+    for index in (3, 4, 5):
+        at.number_input[index].set_value(0).run()
+    at.number_input[11].set_value(0).run()
+    at.slider[0].set_value(0.0).run()
+    assert any("Nothing to fix today" in x.value for x in at.info)

@@ -1,0 +1,46 @@
+from types import SimpleNamespace
+
+from rebalance.data import make_network
+from rebalance.economics import branch_impact, plan_greedy
+from rebalance.explain import build_facts, money, numbers_grounded, summarize, template_summary
+from rebalance.models import Settings
+
+
+def facts():
+    plan = plan_greedy(make_network(), Settings())
+    return build_facts("action", plan.actions[0], plan, Settings())
+
+
+def test_money_formats_negative_and_commas():
+    assert money(-16) == "-$16"
+    assert money(2086) == "$2,086"
+
+
+def test_numbers_grounded_accepts_formatted_copies():
+    assert numbers_grounded("Value is $2,086 or 2086.", {"value": "$2,086"})
+    assert not numbers_grounded("Value is $9,999.", {"value": "$2,086"})
+
+
+def test_templates_are_grounded():
+    plan = plan_greedy(make_network(), Settings())
+    for kind, item in [("plan", None), ("action", plan.actions[0]), ("branch", branch_impact(make_network(), Settings(), plan)[0])]:
+        for audience in ("hq", "branch", "revenue"):
+            assert numbers_grounded(template_summary(audience, build_facts(kind, item, plan, Settings())), build_facts(kind, item, plan, Settings()))
+
+
+class Client:
+    def __init__(self, text=None, error=False): self.text, self.error = text, error
+    @property
+    def messages(self): return self
+    def create(self, **_):
+        if self.error: raise RuntimeError("nope")
+        return SimpleNamespace(content=[SimpleNamespace(text=self.text)])
+
+
+def test_summarize_fallbacks_and_grounded_answer(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    f = facts()
+    assert summarize("hq", f)[1] == "template"
+    assert summarize("hq", f, Client("saves $9,999"))[1] == "template"
+    assert summarize("hq", f, Client(error=True))[1] == "template"
+    assert summarize("hq", f, Client("The value is " + f["net_value"] + "."))[1] == "ai"
