@@ -1,8 +1,6 @@
 """Shortage-first rebalancing screen: see the gaps, pick a decision, read its math."""
 from __future__ import annotations
 
-import json
-
 import altair as alt
 import pandas as pd
 import pydeck as pdk
@@ -12,7 +10,7 @@ from pydantic import ValidationError
 from rebalance.data import make_network
 from rebalance.economics import (best_per_method, branch_impact, lever_category, plan_greedy, rank, realism_flags,
                                  shortages, stakeholder_ledger, trip_route, value_breakdown)
-from rebalance.explain import build_facts, money
+from rebalance.explain import money
 from rebalance.models import CLASSES, Settings
 
 st.set_page_config(page_title="Motorq · Fleet rebalance", layout="wide")
@@ -30,12 +28,6 @@ METHOD = {
 @st.cache_data
 def network(seed: int):
     return make_network(seed)
-
-
-@st.cache_data(show_spinner="Asking the AI (max 10s)…")
-def cached_summary(audience: str, facts_json: str):
-    from rebalance.explain import summarize  # looked up at call time so tests can swap it
-    return summarize(audience, json.loads(facts_json))
 
 
 def label(method: str) -> str:
@@ -202,13 +194,6 @@ if gaps:
             lines.append(f"  range if customer response varies: {money(choice.low)} – {money(choice.high)}")
         st.code("\n".join(lines), language=None)
 
-    audience = st.radio("Explain for", ["hq", "branch", "revenue"], horizontal=True,
-                        format_func=lambda x: {"hq": "HQ", "branch": "Branch manager", "revenue": "Revenue management"}[x])
-    if st.button("Explain"):
-        facts = build_facts("option", choice, plan, settings)
-        text, source = cached_summary(audience, json.dumps(facts, sort_keys=True))
-        st.caption("AI ✓ numbers checked" if source == "ai" else "Template")
-        st.text(text)
 
 st.divider()
 tabs = st.tabs(["Full plan", "Branch scorecard", "Truck counts"])

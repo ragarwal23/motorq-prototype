@@ -41,21 +41,6 @@ def test_math_panel_has_verdict():
     assert "Worth doing" in text or "Not worth it" in text
 
 
-def test_no_llm_call_without_explain_click(monkeypatch):
-    import rebalance.explain as explain
-    calls = []
-
-    def fake(audience, facts, client=None):
-        calls.append(audience)
-        return "Explained.", "template"
-    monkeypatch.setattr(explain, "summarize", fake)
-    at = AppTest.from_file(APP).run(timeout=30)
-    assert calls == []
-    next(x for x in at.button if x.label == "Explain").click().run(timeout=30)
-    assert calls == ["hq"]
-    assert any("Explained." in x.value for x in at.text)
-
-
 def test_app_shows_lever_and_relocation_inputs():
     at = AppTest.from_file(APP).run(timeout=30)
     labels = {x.label for x in at.number_input}

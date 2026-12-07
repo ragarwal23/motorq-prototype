@@ -141,6 +141,19 @@ class Ledger(BaseModel):
     signoffs: list[Signoff]
 
 
+class Recommendation(BaseModel):
+    """The agent's choice (or the engine's, on fallback). Text fields are number-free; code renders figures."""
+    option_id: str
+    source: Literal["ai", "engine"]
+    why: str
+    evidence_kind: Literal["none", "context", "flag"] = "none"
+    evidence: str = ""
+    assumption_conflicts: list[str] = []
+    concerns: list[str] = []
+    tool_calls: list[str] = []
+    fallback_reason: str = ""
+
+
 class Plan(BaseModel):
     actions: list[Option] = []
     gap_options: dict[str, list[Option]] = {}
