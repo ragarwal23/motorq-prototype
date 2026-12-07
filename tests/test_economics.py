@@ -3,7 +3,7 @@ import pytest
 from rebalance.economics import (add_change, branch_impact, days_recovered, discount_money, drive_cost,
                        dropoff_fee_money, evaluate_options, haul_cost, lost_rental_days, net_flow,
                        plan_greedy, ramp_change, spare_trucks, step_change, stock_path, trip_route, lever_category, gap_kind,
-                       best_per_method, capacity_value, value_breakdown)
+                       best_per_method, capacity_value, shortages, value_breakdown)
 from rebalance.models import Branch, BranchStock, CLASSES, Lane, Network, Option, Settings
 
 
@@ -249,3 +249,24 @@ def test_best_per_method_tie_uses_rank_and_empty():
     tie = [austin(300, donor="Waco"), austin(300, donor="Houston")]
     assert best_per_method(tie)[0].donor == "Houston"
     assert best_per_method([]) == []
+
+
+def test_shortages_seed7_sorted_and_el_paso_nothing():
+    from rebalance.data import make_network
+    n, settings = make_network(7), Settings()
+    found = shortages(n, settings, plan_greedy(n, settings))
+    assert len(found) == 4
+    values = [x.value_at_stake for x in found]
+    assert values == sorted(values, reverse=True)
+    el_paso = next(x for x in found if (x.branch, x.vehicle_class) == ("El Paso", "box_truck"))
+    assert el_paso.recommended.method == "nothing"
+    assert all(x.value_at_stake == x.lost_days * settings.margin[x.vehicle_class] for x in found)
+
+
+def test_shortages_zero_margin_and_none():
+    n = network([("Austin", "pickup", 0, 2)])
+    zero = Settings(margin={"pickup": 0, "moving_truck": 0, "box_truck": 0})
+    found = shortages(n, zero, plan_greedy(n, zero))
+    assert [(x.branch, x.lost_days, x.value_at_stake, x.kind) for x in found] == [("Austin", 14, 0, "one-off")]
+    calm = network([])
+    assert shortages(calm, Settings(), plan_greedy(calm, Settings())) == []

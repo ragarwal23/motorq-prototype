@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 from typing import Literal
 
-from rebalance.models import BranchImpact, Lane, Money, Network, Option, Plan, Settings, ValueBreakdown, VehicleClass
+from rebalance.models import BranchImpact, Lane, Money, Network, Option, Plan, Settings, Shortage, ValueBreakdown, VehicleClass
 
 CUSTOMER_METHODS = {"discount", "dropoff_fee", "relocation"}
 MAX_ROUNDS = 100
@@ -318,3 +318,15 @@ def best_per_method(options: list[Option]) -> list[Option]:
     for option in sorted(options, key=rank):
         best.setdefault(option.method, option)
     return sorted(best.values(), key=rank)
+
+
+def shortages(network: Network, settings: Settings, plan: Plan) -> list[Shortage]:
+    """Every gap before any action, biggest value at stake first (ties by branch name)."""
+    found = []
+    for key, options in plan.gap_options.items():
+        branch, cls = key.split("|")
+        lost = lost_rental_days(plan.paths_before[key], _demand(network, branch, cls))
+        found.append(Shortage(branch=branch, vehicle_class=cls, kind=gap_kind(network.lanes, branch, cls),
+                              lost_days=lost, value_at_stake=capacity_value(lost, settings.margin[cls]),
+                              recommended=min(options, key=rank)))
+    return sorted(found, key=lambda x: (-x.value_at_stake, x.branch, x.vehicle_class))

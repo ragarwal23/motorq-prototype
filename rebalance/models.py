@@ -140,3 +140,13 @@ class ValueBreakdown(BaseModel):
     cost: float
     net_value: float
     worth_doing: bool
+
+
+class Shortage(BaseModel):
+    """A branch/class that loses rental days before any action, and its best option."""
+    branch: str
+    vehicle_class: VehicleClass
+    kind: Literal["steady drain", "one-off"]
+    lost_days: float
+    value_at_stake: float
+    recommended: Option
