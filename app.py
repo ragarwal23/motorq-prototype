@@ -37,6 +37,13 @@ def cls_name(cls: str) -> str:
 SIGNOFF = {"donor_branch": "donor branch", "revenue_mgmt": "revenue mgmt", "fleet_ops": "fleet ops"}
 
 
+def scorecard_rows(impacts):
+    return [{"Branch": x.branch, "Trucks in": f"{x.trucks_in:.1f}", "Trucks out": f"{x.trucks_out:.1f}",
+             "Local rental days": f"{x.local_days_change:+.1f}", "Local value": signed(x.local_value_change),
+             "Donor credit": signed(x.donor_credit), "Score with credit": signed(x.scorecard_with_credit)}
+            for x in impacts]
+
+
 def option_rows(options, recommended=None, ai_id=None):
     return [{"recommended": "★" if x == recommended else "", "AI": "🤖" if option_id(x) == ai_id else "",
              "method": action_label(x), "lever": lever_label(x.method),
@@ -219,7 +226,7 @@ with tabs[0]:
     st.dataframe(pd.DataFrame(option_rows(plan.actions)).drop(columns=["recommended", "AI"]),
                  hide_index=True, use_container_width=True)
 with tabs[1]:
-    st.dataframe(pd.DataFrame([x.model_dump() for x in impacts]), hide_index=True, use_container_width=True)
+    st.dataframe(pd.DataFrame(scorecard_rows(impacts)), hide_index=True, use_container_width=True)
 with tabs[2]:
     branch = st.selectbox("Branch", [x.name for x in net.branches])
     cls = st.selectbox("Vehicle class", CLASSES, format_func=lambda x: x.replace("_", " "))

@@ -209,3 +209,13 @@ def test_fallback_not_cached(monkeypatch):
     at = ask(AppTest.from_file(APP).run(timeout=30))
     ask(at)
     assert len(calls) == 2
+
+
+def test_scorecard_has_friendly_columns_and_dollars():
+    at = AppTest.from_file(APP).run(timeout=30)
+    card = next(x.value for x in at.dataframe if "Donor credit" in x.value.columns)
+    assert list(card.columns) == ["Branch", "Trucks in", "Trucks out", "Local rental days", "Local value",
+                                  "Donor credit", "Score with credit"]
+    dallas = card[card["Branch"] == "Dallas"].iloc[0]
+    assert dallas["Donor credit"] == "+$3,525"
+    assert all("$" in v for v in card["Local value"])
