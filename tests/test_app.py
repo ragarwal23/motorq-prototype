@@ -18,6 +18,13 @@ def test_app_runs_without_api_key():
     assert len(at.metric) == 4
 
 
+def test_app_tags_gaps_and_shows_lever_column():
+    at = AppTest.from_file(APP).run(timeout=30)
+    gaps = [x.value for x in at.subheader if "·" in x.value]
+    assert gaps and all(x.endswith(("· steady drain", "· one-off")) for x in gaps)
+    assert "lever" in at.dataframe[0].value.columns
+
+
 def test_invalid_settings_show_friendly_error():
     at = AppTest.from_file(APP).run(timeout=30)
     at.number_input[2].set_value(-1).run()

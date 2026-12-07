@@ -10,7 +10,7 @@ import streamlit as st
 from pydantic import ValidationError
 
 from rebalance.data import make_network
-from rebalance.economics import branch_impact, rank, plan_greedy, trip_route
+from rebalance.economics import branch_impact, gap_kind, lever_category, rank, plan_greedy, trip_route
 from rebalance.explain import build_facts, money, summarize
 from rebalance.models import CLASSES, Settings
 
@@ -28,7 +28,7 @@ def cached_summary(audience: str, facts_json: str):
 
 
 def option_rows(options):
-    return [{"method": x.method.replace("_", " "), "route": " → ".join(trip_route(x)),
+    return [{"method": x.method.replace("_", " "), "lever": lever_category(x.method), "route": " → ".join(trip_route(x)),
              "class": x.vehicle_class.replace("_", " "), "trucks": x.trucks, "net value": money(x.net_value),
              "cost": money(x.cost), "range": f"{money(x.low)} – {money(x.high)}", "feasible": x.feasible,
              "reason": x.note} for x in options]
@@ -132,7 +132,8 @@ with tabs[0]:
                  column_config={"net value": st.column_config.TextColumn("Net value", help="Rental value recovered less action cost")})
 with tabs[1]:
     for gap, options in plan.gap_options.items():
-        st.subheader(gap.replace("|", " · "))
+        gap_branch, gap_cls = gap.split("|")
+        st.subheader(f"{gap_branch} · {gap_cls.replace('_', ' ')} · {gap_kind(net.lanes, gap_branch, gap_cls)}")
         ordered = sorted(options, key=rank)
         rows = option_rows(ordered)
         if rows:

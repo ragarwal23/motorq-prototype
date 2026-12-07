@@ -5,6 +5,7 @@ Unit everyone shares: net value = rental days recovered x profit per day - cost 
 from __future__ import annotations
 
 import math
+from typing import Literal
 
 from rebalance.models import BranchImpact, Lane, Money, Network, Option, Plan, Settings, VehicleClass
 
@@ -119,6 +120,22 @@ def trip_route(option: Option) -> tuple[str, str]:
     if option.method == "dropoff_fee":
         return option.receiver, option.donor
     return option.donor, option.receiver
+
+
+_CATEGORY = {"drive": "vehicle", "haul": "vehicle", "discount": "customer", "dropoff_fee": "customer",
+             "relocation": "customer", "nothing": "none"}
+
+
+def lever_category(method: str) -> Literal["customer", "vehicle", "none"]:
+    """Customer repositioning (prices, deals), vehicle repositioning (drive, haul), or none."""
+    if method not in _CATEGORY:
+        raise ValueError(f"unknown method: {method}")
+    return _CATEGORY[method]
+
+
+def gap_kind(lanes: list[Lane], branch: str, cls: VehicleClass) -> Literal["steady drain", "one-off"]:
+    """A branch losing trucks to one-way traffic every day is a steady drain."""
+    return "steady drain" if net_flow(lanes, branch, cls) < 0 else "one-off"
 
 
 def rank(option: Option) -> tuple:

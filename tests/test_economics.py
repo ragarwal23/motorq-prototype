@@ -2,7 +2,7 @@ import pytest
 
 from rebalance.economics import (add_change, branch_impact, days_recovered, discount_money, drive_cost,
                        dropoff_fee_money, evaluate_options, haul_cost, lost_rental_days, net_flow,
-                       plan_greedy, ramp_change, spare_trucks, step_change, stock_path, trip_route)
+                       plan_greedy, ramp_change, spare_trucks, step_change, stock_path, trip_route, lever_category, gap_kind)
 from rebalance.models import Branch, BranchStock, CLASSES, Lane, Network, Option, Settings
 
 
@@ -128,3 +128,18 @@ def test_trip_route_reverses_only_dropoff_fee():
         assert trip_route(option) == ("Dallas", "Austin")
     fee = Option(method="dropoff_fee", donor="Dallas", receiver="Austin", vehicle_class="pickup")
     assert trip_route(fee) == ("Austin", "Dallas")
+
+
+def test_lever_category_maps_every_method_and_rejects_unknown():
+    expected = {"drive": "vehicle", "haul": "vehicle", "discount": "customer",
+                "dropoff_fee": "customer", "nothing": "none"}
+    assert {m: lever_category(m) for m in expected} == expected
+    with pytest.raises(ValueError):
+        lever_category("teleport")
+
+
+def test_gap_kind_negative_zero_positive_flow():
+    lanes = [Lane(origin="Austin", dest="Dallas", vehicle_class="pickup", trips_per_day=2)]
+    assert gap_kind(lanes, "Austin", "pickup") == "steady drain"
+    assert gap_kind(lanes, "Dallas", "pickup") == "one-off"
+    assert gap_kind([], "Austin", "pickup") == "one-off"

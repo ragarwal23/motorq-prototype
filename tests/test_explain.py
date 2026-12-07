@@ -60,3 +60,4 @@ def test_fee_facts_use_charged_route():
     plan = plan_greedy(make_network(), Settings())
     fee = plan.actions[0].model_copy(update={"method": "dropoff_fee", "donor": "Dallas", "receiver": "Austin"})
     assert build_facts("action", fee, plan, Settings())["route"] == "Austin to Dallas"
+    assert build_facts("action", fee, plan, Settings())["lever"] == "customer"
