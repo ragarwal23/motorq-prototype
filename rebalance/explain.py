@@ -45,7 +45,8 @@ def build_facts(kind: str, item: Option | BranchImpact | None, plan: Plan,
             "receiver_days": _number(item.receiver_days),
         })
         alternatives = [x for group in plan.gap_options.values() for x in group
-                        if x is not item and x.receiver == item.receiver and x.vehicle_class == item.vehicle_class]
+                        if x.receiver == item.receiver and x.vehicle_class == item.vehicle_class
+                        and (x.method, x.donor) != (item.method, item.donor)]  # never the item itself
         best = min(alternatives, key=rank, default=None)
         facts["best_alternative_method"] = _method(best.method) if best else "none"
         facts["best_alternative_net_value"] = money(best.net_value) if best else money(0)

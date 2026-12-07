@@ -38,9 +38,19 @@ class Client:
 
 
 def test_summarize_fallbacks_and_grounded_answer(monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")  # empty, so load_dotenv() cannot pull the real key from .env
     f = facts()
     assert summarize("hq", f)[1] == "template"
     assert summarize("hq", f, Client("saves $9,999"))[1] == "template"
     assert summarize("hq", f, Client(error=True))[1] == "template"
     assert summarize("hq", f, Client("The value is " + f["net_value"] + "."))[1] == "ai"
+
+
+
+def test_best_alternative_is_never_the_action_itself():
+    plan = plan_greedy(make_network(), Settings())
+    action = plan.actions[0]
+    nothing = action.model_copy(update={"method": "nothing", "net_value": 0, "cost": 0})
+    # The gap holds an equal copy of the action plus "nothing": the alternative must be "nothing".
+    only = plan.model_copy(update={"gap_options": {"gap": [action.model_copy(), nothing]}})
+    assert build_facts("action", action, only, Settings())["best_alternative_method"] == "nothing"

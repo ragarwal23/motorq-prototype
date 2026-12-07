@@ -1,3 +1,4 @@
+import pytest
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
@@ -5,8 +6,13 @@ from streamlit.testing.v1 import AppTest
 APP = Path(__file__).parents[1] / "app.py"
 
 
-def test_app_runs_without_api_key(monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+@pytest.fixture(autouse=True)
+def no_api_key(monkeypatch):
+    """Empty key: load_dotenv() won't override it, so tests never call the real API."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+
+
+def test_app_runs_without_api_key():
     at = AppTest.from_file(APP).run(timeout=30)
     assert not at.exception
     assert len(at.metric) == 4

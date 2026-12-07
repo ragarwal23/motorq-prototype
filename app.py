@@ -34,10 +34,21 @@ def option_rows(options):
              "reason": x.note} for x in options]
 
 
-def choose(kind: str, ids: list[object], event):
-    rows = event.selection.get("rows", []) if event else []
-    if rows:
-        st.session_state.selected = (kind, ids[rows[0]])
+def pick_row(key: str, kind: str, ids: list[object]):
+    """Callback: runs before the rerun, so the summary panel sees the new click."""
+    def callback():
+        rows = st.session_state[key].selection.get("rows", [])
+        if rows:
+            st.session_state.selected = (kind, ids[rows[0]])
+    return callback
+
+
+def pick_map():
+    objects = st.session_state["map"].selection.get("objects", {})
+    if objects.get("actions"):
+        st.session_state.selected = ("action", objects["actions"][0]["action_index"])
+    elif objects.get("branches"):
+        st.session_state.selected = ("branch", objects["branches"][0]["name"])
 
 
 with st.sidebar:
@@ -99,12 +110,7 @@ with left:
     deck = pdk.Deck(initial_view_state=pdk.ViewState(latitude=31.1, longitude=-98.1, zoom=5.2), tooltip={"text": "{name}{route}\n{method}\n{trucks} trucks\n{net}\n{range}"}, layers=[
         pdk.Layer("ScatterplotLayer", branch_rows, id="branches", get_position="[lon, lat]", get_color="color", get_radius=18000, pickable=True),
         pdk.Layer("ArcLayer", arcs, id="actions", get_source_position="[source_lon, source_lat]", get_target_position="[target_lon, target_lat]", get_width=4, get_source_color=[36, 132, 95], get_target_color=[36, 132, 95], pickable=True)])
-    map_event = st.pydeck_chart(deck, on_select="rerun", selection_mode="single-object")
-    picked = map_event.selection.get("objects", {}) if map_event else {}
-    if picked.get("actions"):
-        st.session_state.selected = ("action", picked["actions"][0]["action_index"])
-    elif picked.get("branches"):
-        st.session_state.selected = ("branch", picked["branches"][0]["name"])
+    st.pydeck_chart(deck, key="map", on_select=pick_map, selection_mode="single-object")
 with right:
     audience = st.radio("Audience", ["hq", "branch", "revenue"], format_func=lambda x: {"hq": "HQ", "branch": "Branch manager", "revenue": "Revenue management"}[x])
     kind, ident = st.session_state.selected
@@ -121,8 +127,9 @@ with right:
 tabs = st.tabs(["Actions", "Options per gap", "Branch scorecard", "Truck counts"])
 with tabs[0]:
     frame = pd.DataFrame(option_rows(plan.actions))
-    event = st.dataframe(frame, hide_index=True, use_container_width=True, on_select="rerun", selection_mode="single-row", column_config={"net value": st.column_config.TextColumn("Net value", help="Rental value recovered less action cost")})
-    choose("action", list(range(len(plan.actions))), event)
+    st.dataframe(frame, hide_index=True, use_container_width=True, key="t_actions", selection_mode="single-row",
+                 on_select=pick_row("t_actions", "action", list(range(len(plan.actions)))),
+                 column_config={"net value": st.column_config.TextColumn("Net value", help="Rental value recovered less action cost")})
 with tabs[1]:
     for gap, options in plan.gap_options.items():
         st.subheader(gap.replace("|", " · "))
@@ -130,14 +137,14 @@ with tabs[1]:
         rows = option_rows(ordered)
         if rows:
             rows[0]["recommended"] = "✅"
-        event = st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True,
-                             on_select="rerun", selection_mode="single-row",
-                             column_config={"reason": st.column_config.TextColumn("Reason", help="Why an infeasible option cannot be used")})
-        choose("option", [f"{gap}|{i}" for i, _ in enumerate(ordered)], event)
+        key = f"t_gap_{gap}"
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True, key=key, selection_mode="single-row",
+                     on_select=pick_row(key, "option", [f"{gap}|{i}" for i, _ in enumerate(ordered)]),
+                     column_config={"reason": st.column_config.TextColumn("Reason", help="Why an infeasible option cannot be used")})
 with tabs[2]:
     impact_frame = pd.DataFrame([x.model_dump() for x in impacts])
-    event = st.dataframe(impact_frame, hide_index=True, use_container_width=True, on_select="rerun", selection_mode="single-row")
-    choose("branch", impact_frame["branch"].tolist(), event)
+    st.dataframe(impact_frame, hide_index=True, use_container_width=True, key="t_branches", selection_mode="single-row",
+                 on_select=pick_row("t_branches", "branch", impact_frame["branch"].tolist()))
 with tabs[3]:
     branch = st.selectbox("Branch", [x.name for x in net.branches])
     cls = st.selectbox("Vehicle class", CLASSES, format_func=lambda x: x.replace("_", " "))
