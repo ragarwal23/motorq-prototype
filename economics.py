@@ -1,10 +1,15 @@
-"""Pure, deterministic economic calculations for fleet rebalancing."""
+"""All business math for fleet rebalancing, as small pure functions.
+
+Unit everyone shares: net value = rental days recovered x profit per day - cost of the action.
+"""
 from __future__ import annotations
 
 import math
-from collections import defaultdict
 
 from models import BranchImpact, Lane, Money, Network, Option, Plan, Settings, VehicleClass
+
+PRICE_METHODS = {"discount", "dropoff_fee"}
+MAX_ROUNDS = 100
 
 
 def _nonnegative(*values: float) -> None:
@@ -12,208 +17,234 @@ def _nonnegative(*values: float) -> None:
         raise ValueError("inputs must be non-negative")
 
 
+# --- 1. Where is each branch heading? -------------------------------------------------------
+
 def net_flow(lanes: list[Lane], branch: str, cls: VehicleClass) -> float:
-    """Daily inbound minus outbound one-way rentals."""
-    return sum((lane.trips_per_day if lane.dest == branch else -lane.trips_per_day if lane.origin == branch else 0)
-               for lane in lanes if lane.vehicle_class == cls)
+    """Daily one-way trucks arriving minus leaving."""
+    arriving = sum(x.trips_per_day for x in lanes if x.vehicle_class == cls and x.dest == branch)
+    leaving = sum(x.trips_per_day for x in lanes if x.vehicle_class == cls and x.origin == branch)
+    return arriving - leaving
 
 
 def stock_path(on_hand: float, flow: float, horizon: int) -> list[float]:
-    """Stock available at the start of each planning day."""
+    """Trucks on the lot each morning (never below zero)."""
     _nonnegative(on_hand, horizon)
     return [max(0, on_hand + flow * day) for day in range(horizon)]
 
 
 def lost_rental_days(stock: list[float], demand: float) -> float:
+    """Rental days customers wanted but no truck was there."""
     _nonnegative(demand, *stock)
     return sum(max(0, demand - count) for count in stock)
 
 
 def spare_trucks(stock: list[float], demand: float, buffer: int) -> int:
+    """Whole trucks a branch can give away on every day and still keep demand + buffer."""
     _nonnegative(demand, buffer, *stock)
     return max(0, math.floor(min(stock, default=0) - demand) - buffer)
 
 
+# --- 2. What does an action do to the path? -------------------------------------------------
+
 def step_change(trucks: float, from_day: int, horizon: int) -> list[float]:
-    _nonnegative(abs(trucks), from_day, horizon)
+    """A move: all trucks appear (or leave) on one day and stay."""
+    _nonnegative(from_day, horizon)
     return [trucks if day >= from_day else 0 for day in range(horizon)]
 
 
 def ramp_change(per_day: float, from_day: int, horizon: int) -> list[float]:
-    _nonnegative(abs(per_day), from_day, horizon)
+    """Pricing: a few more trucks each day from the start day on."""
+    _nonnegative(from_day, horizon)
     return [per_day * (day - from_day + 1) if day >= from_day else 0 for day in range(horizon)]
 
 
 def add_change(stock: list[float], change: list[float]) -> list[float]:
+    """Apply a change day by day, never below zero."""
     if len(stock) != len(change):
         raise ValueError("stock and change must have the same length")
     return [max(0, count + delta) for count, delta in zip(stock, change)]
 
 
 def days_recovered(stock: list[float], demand: float, change: list[float]) -> float:
+    """Lost rental days before minus after (negative if the change hurts)."""
     return lost_rental_days(stock, demand) - lost_rental_days(add_change(stock, change), demand)
 
 
+# --- 3. What does it cost? ------------------------------------------------------------------
+
 def drive_cost(miles: float, trucks: float, per_mile: float) -> float:
+    """One driver per truck."""
     _nonnegative(miles, trucks, per_mile)
     return miles * trucks * per_mile
 
 
 def haul_cost(miles: float, trucks: float, capacity: int, per_mile: float) -> float:
-    _nonnegative(miles, trucks, capacity, per_mile)
-    if capacity == 0:
-        raise ValueError("capacity must be positive")
+    """Pay per load; a part-full load costs the same as a full one."""
+    _nonnegative(miles, trucks, per_mile)
+    if capacity < 1:
+        raise ValueError("capacity must be at least 1")
     return math.ceil(trucks / capacity) * miles * per_mile
 
 
 def discount_money(baseline: float, response: float, discount: float, margin: float, active_days: int) -> Money:
+    """Gain: extra one-way trips are 1-day rentals. Cost: discount paid on every trip, even ones that would happen anyway."""
     _nonnegative(baseline, response, discount, margin, active_days)
     extra = baseline * response
     return Money(gain=extra * margin * active_days, cost=discount * (baseline + extra) * active_days)
 
 
 def dropoff_fee_money(baseline: float, response: float, fee: float, margin: float, active_days: int) -> Money:
+    """Gain: fee from trips that still happen. Cost: rentals lost from customers the fee puts off."""
     _nonnegative(baseline, response, fee, margin, active_days)
     put_off = baseline * response
     return Money(gain=fee * (baseline - put_off) * active_days, cost=put_off * margin * active_days)
 
 
-def _stock(network: Network, branch: str, cls: VehicleClass):
-    return next(row for row in network.stock if row.branch == branch and row.vehicle_class == cls)
+# --- 4. Compare and decide ------------------------------------------------------------------
+
+def _key(branch: str, cls: VehicleClass) -> str:
+    return f"{branch}|{cls}"
 
 
-def _lane(network: Network, origin: str, dest: str, cls: VehicleClass) -> float:
+def _demand(network: Network, branch: str, cls: VehicleClass) -> float:
+    return next(x.demand_per_day for x in network.stock if x.branch == branch and x.vehicle_class == cls)
+
+
+def _trips(network: Network, origin: str, dest: str, cls: VehicleClass) -> float:
     return sum(x.trips_per_day for x in network.lanes if (x.origin, x.dest, x.vehicle_class) == (origin, dest, cls))
 
 
-def _invalid(method: str, donor: str, receiver: str, cls: VehicleClass, miles: float, horizon: int, note: str) -> Option:
-    return Option(method=method, donor=donor, receiver=receiver, vehicle_class=cls, miles=miles,
-                  feasible=False, note=note, donor_change=[0] * horizon, receiver_change=[0] * horizon)
-
-
-def _option(method: str, donor: str, receiver: str, cls: VehicleClass, miles: float, trucks: float,
-            cost: float, donor_path: list[float], receiver_path: list[float], donor_demand: float,
-            receiver_demand: float, margin: float, donor_change: list[float], receiver_change: list[float],
-            settings: Settings) -> Option:
-    safe = all(value >= donor_demand + settings.buffer for value in add_change(donor_path, donor_change))
-    if not safe:
-        return _invalid(method, donor, receiver, cls, miles, settings.horizon, f"would leave {donor} short")
-    received = days_recovered(receiver_path, receiver_demand, receiver_change)
-    donor_days = -days_recovered(donor_path, donor_demand, donor_change)
-    net = received * margin - cost
-    spread = settings.price_range * abs(net) if method in {"discount", "dropoff_fee"} else 0
-    return Option(method=method, donor=donor, receiver=receiver, vehicle_class=cls, miles=miles, trucks=trucks,
-                  cost=cost, gain=received * margin, receiver_days=received, donor_days=donor_days,
-                  net_value=net, low=net - spread, high=net + spread, feasible=True,
-                  donor_change=donor_change, receiver_change=receiver_change)
+def rank(option: Option) -> tuple:
+    """Sort key, best first: higher net value, lower cost, then alphabetical. Infeasible sorts last."""
+    value = -option.net_value if option.feasible else math.inf
+    return (value, option.cost, option.method, option.donor, option.receiver, option.vehicle_class)
 
 
 def evaluate_options(network: Network, settings: Settings, paths: dict[str, list[float]], donor: str,
                      receiver: str, cls: VehicleClass) -> list[Option]:
-    """Score the best sized drive, haul and two price choices for one donor/gap."""
-    key_d, key_r = f"{donor}|{cls}", f"{receiver}|{cls}"
-    donor_row, receiver_row = _stock(network, donor, cls), _stock(network, receiver, cls)
-    donor_path, receiver_path = paths[key_d], paths[key_r]
+    """Score drive, haul, discount, drop-off fee and nothing for one donor -> receiver gap."""
+    if donor == receiver:
+        raise ValueError("donor and receiver must differ")
+    horizon, delay = settings.horizon, settings.price_delay
+    donor_path, receiver_path = paths[_key(donor, cls)], paths[_key(receiver, cls)]
+    donor_demand, receiver_demand = _demand(network, donor, cls), _demand(network, receiver, cls)
     miles, margin = network.miles[donor][receiver], settings.margin[cls]
-    spare = spare_trucks(donor_path, donor_row.demand_per_day, settings.buffer)
+    base = dict(donor=donor, receiver=receiver, vehicle_class=cls, miles=miles)
 
-    def best_move(method: str, travel: int) -> Option:
-        if travel >= settings.horizon:
-            return _invalid(method, donor, receiver, cls, miles, settings.horizon, "arrives after the planning window")
+    def blank(method: str, note: str, feasible: bool = False) -> Option:
+        zeros = [0.0] * horizon
+        return Option(method=method, feasible=feasible, note=note, donor_change=zeros, receiver_change=zeros, **base)
+
+    def score(method: str, trucks: float, cost: float, donor_change: list[float],
+              receiver_change: list[float], gain: float = 0.0) -> Option:
+        if any(count < donor_demand + settings.buffer for count in add_change(donor_path, donor_change)):
+            return blank(method, f"would leave {donor} short")
+        received = days_recovered(receiver_path, receiver_demand, receiver_change)
+        donor_days = days_recovered(donor_path, donor_demand, donor_change)
+        net = (received + donor_days) * margin + gain - cost
+        return Option(method=method, trucks=trucks, cost=cost, gain=gain, receiver_days=received,
+                      donor_days=donor_days, net_value=net, low=net, high=net,
+                      donor_change=donor_change, receiver_change=receiver_change, **base)
+
+    def move(method: str, travel_days: int) -> Option:
+        if travel_days >= horizon:
+            return blank(method, "arrives after the planning window")
+        spare = spare_trucks(donor_path, donor_demand, settings.buffer)
         if not spare:
-            return _invalid(method, donor, receiver, cls, miles, settings.horizon, "no spare trucks")
-        options = []
-        for q in range(1, spare + 1):
-            cost = drive_cost(miles, q, settings.drive_per_mile) if method == "drive" else haul_cost(miles, q, settings.haul_capacity[cls], settings.haul_per_mile)
-            options.append(_option(method, donor, receiver, cls, miles, q, cost, donor_path, receiver_path,
-                donor_row.demand_per_day, receiver_row.demand_per_day, margin,
-                step_change(-q, 0, settings.horizon), step_change(q, travel, settings.horizon), settings))
-        return max(options, key=_rank)
+            return blank(method, "no spare trucks")
 
-    drive, haul = best_move("drive", settings.drive_days), best_move("haul", settings.haul_days)
-    active = max(0, settings.horizon - settings.price_delay)
+        def cost(q: int) -> float:
+            if method == "drive":
+                return drive_cost(miles, q, settings.drive_per_mile)
+            return haul_cost(miles, q, settings.haul_capacity[cls], settings.haul_per_mile)
 
-    def price(method: str) -> Option:
+        sizes = [score(method, q, cost(q), step_change(-q, 0, horizon), step_change(q, travel_days, horizon))
+                 for q in range(1, spare + 1)]
+        return min(sizes, key=rank)  # ties go to fewer trucks (lower cost)
+
+    active = max(0, horizon - delay)
+
+    def price(method: str, response: float) -> Option:
+        origin, dest = (donor, receiver) if method == "discount" else (receiver, donor)
+        baseline = _trips(network, origin, dest, cls)
         if not active:
-            return _invalid(method, donor, receiver, cls, miles, settings.horizon, "too late to act this week")
-        baseline = _lane(network, donor, receiver, cls) if method == "discount" else _lane(network, receiver, donor, cls)
+            return blank(method, "too late to act this week")
         if not baseline:
-            return _invalid(method, donor, receiver, cls, miles, settings.horizon, "no traffic on the route")
-        shifted = baseline * settings.response
-        if method == "discount":
-            money = discount_money(baseline, settings.response, settings.discount, margin, active)
-            dc, rc = ramp_change(-shifted, settings.price_delay, settings.horizon), ramp_change(shifted, settings.price_delay + 1, settings.horizon)
-        else:
-            money = dropoff_fee_money(baseline, settings.response, settings.dropoff_fee, margin, active)
-            dc, rc = ramp_change(-shifted, settings.price_delay + 1, settings.horizon), ramp_change(shifted, settings.price_delay, settings.horizon)
-        return _option(method, donor, receiver, cls, miles, shifted, money.cost, donor_path, receiver_path,
-            donor_row.demand_per_day, receiver_row.demand_per_day, margin, dc, rc, settings)
+            return blank(method, "no traffic on the route")
+        shifted = baseline * response
+        if method == "discount":  # more trucks leave the donor, then arrive at the receiver
+            money = discount_money(baseline, response, settings.discount, margin, active)
+            donor_change, receiver_change = ramp_change(-shifted, delay, horizon), ramp_change(shifted, delay + 1, horizon)
+        else:  # fewer trucks leave the receiver, so fewer arrive at the donor
+            money = dropoff_fee_money(baseline, response, settings.dropoff_fee, margin, active)
+            donor_change, receiver_change = ramp_change(-shifted, delay + 1, horizon), ramp_change(shifted, delay, horizon)
+        return score(method, shifted * active, money.cost, donor_change, receiver_change, money.gain)
 
-    discount, fee = price("discount"), price("dropoff_fee")
-    nothing = Option(method="nothing", donor=donor, receiver=receiver, vehicle_class=cls, miles=miles,
-                     note="no action", donor_change=[0] * settings.horizon, receiver_change=[0] * settings.horizon)
-    return [drive, haul, discount, fee, nothing]
+    def price_with_range(method: str) -> Option:
+        expected = price(method, settings.response)
+        if not expected.feasible:
+            return expected
+        low_r = settings.response * (1 - settings.price_range)
+        high_r = min(1.0, settings.response * (1 + settings.price_range))
+        values = [x.net_value for x in (price(method, low_r), expected, price(method, high_r)) if x.feasible]
+        return expected.model_copy(update={"low": min(values), "high": max(values)})
 
-
-def _rank(option: Option) -> tuple[float, float, str]:
-    """Stable choice rule: value, then lower cost, then alphabetical method."""
-    return (option.net_value if option.feasible else float("-inf"), -option.cost, "".join(chr(255 - ord(c)) for c in option.method))
-
-
-def _paths(network: Network, settings: Settings) -> dict[str, list[float]]:
-    return {f"{row.branch}|{row.vehicle_class}": stock_path(row.on_hand, net_flow(network.lanes, row.branch, row.vehicle_class), settings.horizon) for row in network.stock}
+    return [move("drive", settings.drive_days), move("haul", settings.haul_days),
+            price_with_range("discount"), price_with_range("dropoff_fee"), blank("nothing", "no action", feasible=True)]
 
 
 def plan_greedy(network: Network, settings: Settings) -> Plan:
-    """Repeatedly take the best positive feasible action, capped at 100 moves."""
-    before, paths = _paths(network, settings), _paths(network, settings)
+    """Take the best positive action, update the truck counts, repeat until nothing pays."""
+    before = {_key(x.branch, x.vehicle_class): stock_path(x.on_hand, net_flow(network.lanes, x.branch, x.vehicle_class),
+                                                          settings.horizon) for x in network.stock}
+    paths = dict(before)
+    names = [b.name for b in network.branches]
     gap_options: dict[str, list[Option]] = {}
     actions: list[Option] = []
-    used_prices: set[tuple[str, str, str, str]] = set()
-    for round_ in range(100):
+    used_levers: set[tuple] = set()
+
+    for round_ in range(MAX_ROUNDS):
         candidates: list[Option] = []
         for row in network.stock:
-            key = f"{row.branch}|{row.vehicle_class}"
-            if lost_rental_days(paths[key], row.demand_per_day) <= 0:
+            key = _key(row.branch, row.vehicle_class)
+            if lost_rental_days(paths[key], row.demand_per_day) == 0:
                 continue
-            all_options = []
-            for other in (b.name for b in network.branches if b.name != row.branch):
-                opts = evaluate_options(network, settings, paths, other, row.branch, row.vehicle_class)
-                for option in opts:
-                    if option.method in {"discount", "dropoff_fee"} and (option.method, option.donor, option.receiver, option.vehicle_class) in used_prices:
-                        option = option.model_copy(update={"feasible": False, "note": "price lever already used"})
-                    all_options.append(option)
-                    if option.feasible and option.net_value > 0:
-                        candidates.append(option)
+            options = [o for donor in names if donor != row.branch
+                       for o in evaluate_options(network, settings, paths, donor, row.branch, row.vehicle_class)]
             if round_ == 0:
-                gap_options[key] = all_options
+                gap_options[key] = options
+            candidates += [o for o in options if o.feasible and o.net_value > 0
+                           and (o.method, o.donor, o.receiver, o.vehicle_class) not in used_levers]
         if not candidates:
             break
-        choice = max(candidates, key=_rank)
-        paths[f"{choice.donor}|{choice.vehicle_class}"] = add_change(paths[f"{choice.donor}|{choice.vehicle_class}"], choice.donor_change)
-        paths[f"{choice.receiver}|{choice.vehicle_class}"] = add_change(paths[f"{choice.receiver}|{choice.vehicle_class}"], choice.receiver_change)
-        if choice.method in {"discount", "dropoff_fee"}:
-            used_prices.add((choice.method, choice.donor, choice.receiver, choice.vehicle_class))
+        choice = min(candidates, key=rank)
+        donor_key, receiver_key = _key(choice.donor, choice.vehicle_class), _key(choice.receiver, choice.vehicle_class)
+        paths[donor_key] = add_change(paths[donor_key], choice.donor_change)
+        paths[receiver_key] = add_change(paths[receiver_key], choice.receiver_change)
+        if choice.method in PRICE_METHODS:
+            used_levers.add((choice.method, choice.donor, choice.receiver, choice.vehicle_class))
         actions.append(choice)
-    lost_before = sum(lost_rental_days(before[f"{r.branch}|{r.vehicle_class}"], r.demand_per_day) for r in network.stock)
-    lost_after = sum(lost_rental_days(paths[f"{r.branch}|{r.vehicle_class}"], r.demand_per_day) for r in network.stock)
-    return Plan(actions=actions, gap_options=gap_options, lost_days_before=lost_before, lost_days_after=lost_after,
-                total_net_value=sum(x.net_value for x in actions), total_cost=sum(x.cost for x in actions),
-                paths_before=before, paths_after=paths)
+
+    def total_lost(p: dict[str, list[float]]) -> float:
+        return sum(lost_rental_days(p[_key(x.branch, x.vehicle_class)], x.demand_per_day) for x in network.stock)
+
+    return Plan(actions=actions, gap_options=gap_options, lost_days_before=total_lost(before),
+                lost_days_after=total_lost(paths), total_net_value=sum(x.net_value for x in actions),
+                total_cost=sum(x.cost for x in actions), paths_before=before, paths_after=paths)
 
 
 def branch_impact(network: Network, settings: Settings, plan: Plan) -> list[BranchImpact]:
-    """Return each branch's local result and donor credit from selected actions."""
+    """Per branch: trucks in/out, local change, and credit for value its trucks created elsewhere."""
     impacts = []
-    for branch in network.branches:
-        inbound = outbound = local_days = local_value = credit = 0.0
-        for action in plan.actions:
-            margin = settings.margin[action.vehicle_class]
-            if action.receiver == branch.name:
-                inbound += action.trucks; local_days += action.receiver_days; local_value += action.receiver_days * margin
-            if action.donor == branch.name:
-                outbound += action.trucks; local_days += action.donor_days; local_value += action.donor_days * margin; credit += action.receiver_days * margin
-        impacts.append(BranchImpact(branch=branch.name, trucks_in=inbound, trucks_out=outbound,
-            local_days_change=local_days, local_value_change=local_value, donor_credit=credit,
-            scorecard_with_credit=local_value + credit))
+    for branch in (b.name for b in network.branches):
+        received = [a for a in plan.actions if a.receiver == branch]
+        donated = [a for a in plan.actions if a.donor == branch]
+        local_days = sum(a.receiver_days for a in received) + sum(a.donor_days for a in donated)
+        local_value = (sum(a.receiver_days * settings.margin[a.vehicle_class] for a in received)
+                       + sum(a.donor_days * settings.margin[a.vehicle_class] for a in donated))
+        credit = sum(a.receiver_days * settings.margin[a.vehicle_class] for a in donated)
+        impacts.append(BranchImpact(branch=branch, trucks_in=sum(a.trucks for a in received),
+                                    trucks_out=sum(a.trucks for a in donated), local_days_change=local_days,
+                                    local_value_change=local_value, donor_credit=credit,
+                                    scorecard_with_credit=local_value + credit))
     return impacts

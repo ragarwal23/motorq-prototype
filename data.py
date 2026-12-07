@@ -17,6 +17,14 @@ _MILES = {"Dallas": {"Fort Worth": 35, "Austin": 200, "San Antonio": 275, "Houst
           "San Antonio": {"Houston": 200, "Waco": 180, "El Paso": 550},
           "Houston": {"Waco": 185, "El Paso": 745}, "Waco": {"El Paso": 625}}
 
+# Hand-tuned gaps so each option wins somewhere: (on hand, demand per day)
+_SCENARIO = {
+    ("Dallas", "moving_truck"): (25, 6), ("Fort Worth", "moving_truck"): (2, 6),   # drive: short hop
+    ("Austin", "moving_truck"): (2, 8), ("Waco", "moving_truck"): (7, 6),          # price lever: busy Dallas-Austin route
+    ("San Antonio", "pickup"): (35, 7), ("Houston", "pickup"): (1, 11),            # haul: many pickups
+    ("El Paso", "box_truck"): (1, 5),                                              # nothing: 550+ miles from everyone
+}
+
 
 def make_network(seed: int = 7) -> Network:
     """Return repeatable data; only demand carries small seeded forecast noise."""
@@ -27,25 +35,16 @@ def make_network(seed: int = 7) -> Network:
         for b, distance in row.items():
             miles[a][b] = distance
             miles[b][a] = distance
-    base = {"pickup": (12, 8), "moving_truck": (9, 6), "box_truck": (7, 5)}
-    stock: list[BranchStock] = []
+    base = {"pickup": (12, 8), "moving_truck": (9, 6), "box_truck": (7, 5)}  # (on hand, demand per day)
+    stock = []
     for name in names:
         for cls in CLASSES:
-            hand, demand = base[cls]
-            # Tuned shortage/surplus pairs for each demo action type.
-            if (name, cls) == ("Dallas", "moving_truck"): hand, demand = 25, 6
-            if (name, cls) == ("Fort Worth", "moving_truck"): hand, demand = 2, 6
-            if (name, cls) == ("Austin", "moving_truck"): hand, demand = 2, 8
-            if (name, cls) == ("San Antonio", "pickup"): hand, demand = 35, 7
-            if (name, cls) == ("Houston", "pickup"): hand, demand = 1, 11
-            if (name, cls) == ("El Paso", "box_truck"): hand, demand = 1, 5
-            if (name, cls) == ("Waco", "moving_truck"): hand, demand = 7, 6
+            hand, demand = _SCENARIO.get((name, cls), base[cls])
             stock.append(BranchStock(branch=name, vehicle_class=cls, on_hand=hand,
-                demand_per_day=round(demand * rng.uniform(.9, 1.1), 2)))
+                                     demand_per_day=round(demand * rng.uniform(.9, 1.1), 2)))
     lanes = [
         Lane(origin="Dallas", dest="Austin", vehicle_class="moving_truck", trips_per_day=6),
         Lane(origin="Austin", dest="Dallas", vehicle_class="moving_truck", trips_per_day=6),
-        Lane(origin="San Antonio", dest="Houston", vehicle_class="pickup", trips_per_day=0),
         Lane(origin="Dallas", dest="Fort Worth", vehicle_class="moving_truck", trips_per_day=1),
         Lane(origin="Fort Worth", dest="Dallas", vehicle_class="moving_truck", trips_per_day=1),
     ]

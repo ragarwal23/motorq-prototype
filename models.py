@@ -57,7 +57,7 @@ class Network(BaseModel):
 
 
 class Settings(BaseModel):
-    horizon: int = Field(default=7, ge=0)
+    horizon: int = Field(default=7, ge=1)
     buffer: int = Field(default=1, ge=0)
     margin: dict[VehicleClass, float] = {"pickup": 45, "moving_truck": 75, "box_truck": 95}
     drive_per_mile: float = Field(default=1.8, ge=0)
@@ -66,10 +66,10 @@ class Settings(BaseModel):
     haul_days: int = Field(default=2, ge=0)
     haul_capacity: dict[VehicleClass, int] = {"pickup": 4, "moving_truck": 2, "box_truck": 2}
     discount: float = Field(default=25, ge=0)
-    response: float = Field(default=.30, ge=0)
+    response: float = Field(default=.30, ge=0, le=1)
     dropoff_fee: float = Field(default=50, ge=0)
     price_delay: int = Field(default=2, ge=0)
-    price_range: float = Field(default=.50, ge=0)
+    price_range: float = Field(default=.50, ge=0, le=1)
 
     @model_validator(mode="after")
     def complete_settings(self) -> "Settings":
