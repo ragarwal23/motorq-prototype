@@ -6,7 +6,7 @@
 One-way rentals drain trucks from some branches and pile them up at others. The visible question is "which trucks do we move?", but three things keep it unsolved:
 
 1. **No shared measure.** HQ counts lost rental days, branches count their own revenue, revenue management counts discount spend, so one shortage gets three answers. I score every option on one company-wide measure: **net value = rental days recovered × profit per day − cost of the action.**
-2. **Branches are penalized for helping.** An idle truck earns nothing, yet giving it up hurts the donor's scorecard. I propose a **donor credit**: the donor is credited with what its trucks earn elsewhere, even idle ones (here Dallas earns $3,525 of credit and San Antonio $3,060). Inside one company it costs nothing and removes the reason to hoard.
+2. **Branches are penalized for helping.** Managers are judged on their own branch's revenue, so sending a truck away only ever shows up as a loss, even if that truck was sitting idle. I propose a <u>**donor credit**</u>: when a branch sends trucks to another branch, its scorecard is also credited with the profit those trucks earn there (rental days at the receiver × profit per day). In the default plan, Dallas earns $3,525 of credit for trucks sent to Fort Worth and Austin, and San Antonio earns $3,060 for trucks sent to Houston and Austin. It's a scorecard entry, not a cash transfer, so it costs the company nothing and removes the reason to hoard. Fees move no trucks, so they earn no credit.
 3. **Moves treat the symptom; prices treat the cause.** A move fixes this week, then one-way traffic drains the branch again. Pricing slows the drain but is slower and uncertain. HQ is right about speed, revenue management about the cause, so the tool compares both on the same measure.
 
 **Assumptions** (every number is a sidebar setting):
@@ -16,10 +16,10 @@ One-way rentals drain trucks from some branches and pile them up at others. The 
 - **Branch managers are judged on revenue.**
 
 ## 2. What I built, and what I left out
-A single-page Streamlit tool: **see the shortages → compare options → check the math → ask the AI.**
+A one-page Streamlit tool a planner opens each week. It finds where trucks will run short over the next 7 days and prices every fix on the same net-value measure. It recommends a plan and shows who gains and who loses. **Default result: lost rental days 228.5 → 101.1, worth $5,345 over 7 days.**
 
-- **Simulation.** For each truck type, 7 days in a fixed daily order: scheduled moves leave, then one-way renters (booked ahead), then local renters take what's left. A truck can't leave an empty lot; one-way trucks arrive next morning. Output: lost rental days per branch, each shortage tagged *steady drain* or *one-off*.
-- **Six options per shortage, each scored against doing nothing:**
+1. **Find the shortages.** For each truck type, 7 days in a fixed daily order: scheduled moves leave, then one-way renters (booked ahead), then local renters take what's left. A truck can't leave an empty lot; one-way trucks arrive next morning. Output: lost rental days per branch, each shortage tagged *steady drain* or *one-off*.
+2. **Score six options per shortage, each against doing nothing.**
 
 | Lever | Option | Default |
 |---|---|---|
@@ -30,9 +30,10 @@ A single-page Streamlit tool: **see the shortages → compare options → check 
 | | Relocation incentive | $40 to a customer to drive a truck over (≤300 miles, 1 a day) |
 | Wait | No action | $0; lost days shown |
 
-- **Rules it never breaks:** a donor keeps its own demand plus 1 truck; a short donor never gets worse; a truck earns only for days left after it arrives; loads fit the carrier; options that don't help the short branch are ruled out.
-- **Plan.** A greedy loop takes the best positive action, re-simulates and repeats. **Default result: lost rental days 228.5 → 101.1, worth $5,345 over 7 days.** It catches a trap: a keep-trucks fee alone in Austin looks profitable, but Austin has no trucks to keep, so the plan brings trucks in with a discount first, then holds them with the fee. For El Paso, 550+ miles from everyone, no action wins.
-- **Stakeholder ledger.** For every option: who gains, who loses and who signs off (receiving branch, donor with credit, other branches, revenue management, fleet ops), adding up to company net value.
+   **Rules it never breaks:** a donor keeps its own demand plus 1 truck; a short donor never gets worse; a truck earns only for days left after it arrives; loads fit the carrier; options that don't help the short branch are ruled out.
+
+3. **Build the plan.** A greedy loop takes the best positive action, re-simulates and repeats. It catches a trap: a keep-trucks fee alone in Austin looks profitable, but Austin has no trucks to keep, so the plan brings trucks in with a discount first, then holds them with the fee. For El Paso, 550+ miles from everyone, no action wins.
+4. **Show who gains and loses.** For every option, a ledger splits net value across the receiving branch, the donor (with its <u>donor credit</u>), other branches, revenue management and fleet ops, and names who must sign off.
 
 **Left out, on purpose:** demand forecasting (an input; its own project) · a price-response model (no data, so it's a range) · a global optimizer (greedy is easy for three teams to follow at 7 branches; an LP is the next comparison) · driver availability (a 12-truck transfer needs 12 drivers on one day) · customer switching, live data, logins (they don't change the decision being tested) · adopting donor credit (a finance/HR call; I only propose it).
 
